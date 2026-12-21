@@ -1,0 +1,33 @@
+name: Bug
+description: Stogarr is broken or behaving incorrectly.
+labels: [bug]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: One or two sentences. What is broken?
+    validations:
+      required: true
+  - type: input
+    id: indexer
+    attributes:
+      label: Indexer
+      description: The tracker or recipe involved, if any.
+  - type: input
+    id: version
+    attributes:
+      label: Stogarr version
+      description: Output of `stogarr -version` or the image tag.
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Expected behavior
+      description: How do we know it's fixed? Bullet list.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Logs and replies. Redact passwords, cookies, passkeys, API keys, hostnames and personal data.
