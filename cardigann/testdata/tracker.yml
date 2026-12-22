@@ -1,0 +1,82 @@
+id: example
+name: Example
+description: An example tracker
+language: en-US
+type: private
+encoding: UTF-8
+requestDelay: 4.1
+links:
+  - https://example.org/
+  - https://example.net/
+caps:
+  categorymappings:
+    - {id: 13, cat: Movies/HD, desc: "Movies HD"}
+    - {id: tv, cat: TV, default: true}
+  modes:
+    search: [q]
+    tv-search: [q, season, ep]
+    movie-search: [q, imdbid]
+settings:
+  - name: username
+    type: text
+    label: Username
+  - name: freeleech
+    type: checkbox
+    label: Freeleech only
+    default: false
+  - name: sort
+    type: select
+    default: added
+    options:
+      added: created
+      seeders: seeders
+login:
+  path: user/account/login/
+  method: form
+  form: form[name="login-form"]
+  inputs:
+    username: "{{ .Config.username }}"
+    remember: 1
+  error:
+    - selector: p.text-danger
+    - selector: h2:contains("One Time Password")
+      message:
+        text: "2FA is enabled"
+  test:
+    path: /
+    selector: a[href="/user/account/logout"]
+search:
+  paths:
+    - path: "torrents/browse/list/query/{{ .Keywords }}"
+      response:
+        type: json
+  keywordsfilters:
+    - name: re_replace
+      args: ["(^|\\s)-", " "]
+    - name: append
+      args: " -tags:rar"
+  rows:
+    selector: torrentList
+    count:
+      selector: $.numFound
+  fields:
+    category:
+      selector: categoryID
+    title:
+      selector: name
+      filters:
+        - name: re_replace
+          args: ["(?i)^\\[REQ\\]\\s*", ""]
+    _id:
+      selector: fid
+    download:
+      text: "/download/{{ .Result._id }}"
+    size:
+      selector: size
+    seeders:
+      selector: seeders
+    minimumratio:
+      text: 1.0
+    downloadvolumefactor:
+      case:
+        "*": 1
