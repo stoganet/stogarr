@@ -235,7 +235,7 @@ func Parse(data []byte) (*Definition, error) {
 	}
 	var extra yaml.Node
 	if err := dec.Decode(&extra); err == nil {
-		return nil, errors.New("recipe must be one document")
+		return nil, fmt.Errorf("line %d: recipe must be one document", extra.Line)
 	} else if !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("parse recipe yaml: %w", err)
 	}
