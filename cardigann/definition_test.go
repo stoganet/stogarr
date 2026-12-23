@@ -180,6 +180,8 @@ func TestParseRejects(t *testing.T) {
 		{"filter args with a list inside", strings.Replace(minimal, "      selector: a\n", "      selector: a\n      filters:\n        - name: append\n          args: [[a]]\n", 1), "single values"},
 		{"fields as a list", strings.Split(minimal, "  fields:")[0] + "  fields: [a]\n", "fields must be a mapping"},
 		{"case as a list", strings.Replace(minimal, "      selector: a\n", "      case: [a]\n", 1), "case must be a mapping"},
+		{"field name as a list", strings.Replace(minimal, "    title:\n", "    [title]:\n", 1), "field name must be a single value"},
+		{"case key as a list", strings.Replace(minimal, "      selector: a\n", "      case:\n        [a]: b\n", 1), "case key must be a single value"},
 		{"case value as a list", strings.Replace(minimal, "      selector: a\n", "      case:\n        a: [b]\n", 1), "case value must be a single value"},
 		{"not yaml", "id: [", "yaml"},
 		{"second document", minimal + "---\nbogus: 1\n", "one document"},

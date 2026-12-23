@@ -307,6 +307,9 @@ func (f *Fields) UnmarshalYAML(n *yaml.Node) error {
 		if key.Kind == yaml.AliasNode {
 			key = key.Alias
 		}
+		if key.Kind != yaml.ScalarNode {
+			return fmt.Errorf("line %d: field name must be a single value", n.Content[i].Line)
+		}
 		name := key.Value
 		if seen[name] {
 			return fmt.Errorf("line %d: field %q appears twice", n.Content[i].Line, name)
@@ -373,6 +376,9 @@ func (c *Cases) UnmarshalYAML(n *yaml.Node) error {
 	out := make(Cases, 0, len(n.Content)/2)
 	for i := 0; i < len(n.Content); i += 2 {
 		k, v := n.Content[i], n.Content[i+1]
+		if k.Kind != yaml.ScalarNode {
+			return fmt.Errorf("line %d: case key must be a single value", k.Line)
+		}
 		if v.Kind != yaml.ScalarNode {
 			return fmt.Errorf("line %d: case value must be a single value", v.Line)
 		}
