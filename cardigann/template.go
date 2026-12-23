@@ -10,7 +10,7 @@ import (
 	"text/template/parse"
 	"time"
 
-	"github.com/dlclark/regexp2"
+	"github.com/dlclark/regexp2/v2"
 )
 
 // definitionTemplate is one template from a definition, checked against the names it may read where it is used.
@@ -81,7 +81,7 @@ func parseTemplate(text string, s scope, escape bool) (*definitionTemplate, erro
 		"re_replace": func(in, pattern, repl string) (string, error) {
 			out, err := regexes[pattern].Replace(in, repl, -1, -1)
 			if err != nil {
-				// Not wrapped, because regexp2's time-out error quotes the input, which may be a password.
+				// Not wrapped, so no library error text, which could quote the input, reaches the caller.
 				return "", errRegexTimeout
 			}
 			return out, nil

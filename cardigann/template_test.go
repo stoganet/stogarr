@@ -211,6 +211,7 @@ func TestTemplateErrorHidesValues(t *testing.T) {
 		set  map[string]any
 	}{
 		{name: "regex time-out", text: `{{ re_replace .Config.password "(a+)+$" "x" }}`},
+		{name: "regex time-out after the first match", text: `{{ re_replace .Config.password "^a|(a+)+$" "x" }}`},
 		// The load check refuses this, so a wrong value type stands in for a check that misses a case.
 		{name: "range over text", text: "{{ range .Categories }}x{{ end }}", set: map[string]any{"Categories": "secret"}},
 	}
