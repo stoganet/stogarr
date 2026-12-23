@@ -303,7 +303,11 @@ func (f *Fields) UnmarshalYAML(n *yaml.Node) error {
 	budget := maxResolvedNodes
 	out := make(Fields, 0, len(n.Content)/2)
 	for i := 0; i < len(n.Content); i += 2 {
-		name := n.Content[i].Value
+		key := n.Content[i]
+		if key.Kind == yaml.AliasNode {
+			key = key.Alias
+		}
+		name := key.Value
 		if seen[name] {
 			return fmt.Errorf("line %d: field %q appears twice", n.Content[i].Line, name)
 		}

@@ -171,6 +171,7 @@ func TestParseRejects(t *testing.T) {
 		{"missing search mode", strings.Replace(minimal, "    search: [q]\n", "    tv-search: [q]\n", 1), "caps.modes.search"},
 		{"missing fields", strings.Split(minimal, "  fields:")[0], "search.fields"},
 		{"duplicate field", strings.Replace(minimal, "    size:\n", "    title:\n      selector: b\n    size:\n", 1), "title"},
+		{"duplicate field through an alias", strings.Replace(minimal, "    title:\n", "    &k title:\n      selector: b\n    *k :\n", 1), "title"},
 		{"missing name", strings.Replace(minimal, "name: Example\n", "", 1), "name"},
 		{"list where one value belongs", strings.Replace(minimal, "    search: [q]\n", "    search: [q]\n  categories:\n    \"1\": [Movies]\n", 1), "cannot unmarshal"},
 		{"scalar as a list", minimal + "settings:\n  - name: x\n    type: text\n    default: [a]\n", "single value"},
