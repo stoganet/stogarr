@@ -1,4 +1,4 @@
-// Package cardigann loads and runs Cardigann indexer definitions ("recipes"), the YAML
+// Package cardigann loads and runs Cardigann indexer definitions, the YAML
 // format Jackett uses to describe how to log in to a tracker, search it and read its results.
 package cardigann
 
@@ -11,7 +11,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// Definition is one recipe: everything needed to use one tracker.
+// Definition is one indexer definition: everything needed to use one tracker.
 // Its fields follow Jackett's definition schema.
 type Definition struct {
 	ID              string    `yaml:"id"`
@@ -166,7 +166,7 @@ type Field struct {
 	Selector
 }
 
-// Fields keeps the recipe's order, because a field's template may use fields read before it.
+// Fields keeps the definition's order, because a field's template may use fields read before it.
 type Fields []Field
 
 // Case is one selector: value pair; the first case whose selector matches gives the value.
@@ -175,7 +175,7 @@ type Case struct {
 	Value    string
 }
 
-// Cases keeps the recipe's order, because the first match wins.
+// Cases keeps the definition's order, because the first match wins.
 type Cases []Case
 
 // Filter transforms a value; Args are its arguments in order.
@@ -184,7 +184,7 @@ type Filter struct {
 	Args Args   `yaml:"args"`
 }
 
-// Args holds a filter's arguments, written in recipes as one value or a list.
+// Args holds a filter's arguments, written in definitions as one value or a list.
 type Args []string
 
 // Download describes special handling for downloading a release.
@@ -220,27 +220,27 @@ type FieldSelector struct {
 	Filters           []Filter `yaml:"filters"`
 }
 
-// Scalar is a recipe value that may be written as a string, number or boolean;
+// Scalar is a definition value that may be written as a string, number or boolean;
 // it holds the value as written.
 type Scalar string
 
-// Parse reads a recipe. Unknown fields and missing required ones are errors,
-// so a recipe that parses is one the engine fully understands at the format level.
+// Parse reads a definition. Unknown fields and missing required ones are errors,
+// so a definition that parses is one the engine fully understands at the format level.
 func Parse(data []byte) (*Definition, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	var d Definition
 	if err := dec.Decode(&d); err != nil {
-		return nil, fmt.Errorf("parse recipe yaml: %w", err)
+		return nil, fmt.Errorf("parse definition yaml: %w", err)
 	}
 	var extra yaml.Node
 	if err := dec.Decode(&extra); err == nil {
-		return nil, fmt.Errorf("line %d: recipe must be one document", extra.Line)
+		return nil, fmt.Errorf("line %d: definition must be one document", extra.Line)
 	} else if !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("parse recipe yaml: %w", err)
+		return nil, fmt.Errorf("parse definition yaml: %w", err)
 	}
 	if err := d.validate(); err != nil {
-		return nil, fmt.Errorf("recipe %q: %w", d.ID, err)
+		return nil, fmt.Errorf("definition %q: %w", d.ID, err)
 	}
 	return &d, nil
 }
@@ -294,7 +294,7 @@ func (a *Args) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
-// UnmarshalYAML reads the fields in recipe order and rejects duplicate names.
+// UnmarshalYAML reads the fields in definition order and rejects duplicate names.
 func (f *Fields) UnmarshalYAML(n *yaml.Node) error {
 	if n.Kind != yaml.MappingNode {
 		return fmt.Errorf("line %d: fields must be a mapping", n.Line)
@@ -345,7 +345,7 @@ func decodeStrict(n *yaml.Node, v any, budget *int) error {
 	return nil
 }
 
-// maxResolvedSize caps the size of a recipe's fields once aliases are expanded.
+// maxResolvedSize caps the size of a definition's fields once aliases are expanded.
 // Each node counts as 1 plus the length of its value.
 const maxResolvedSize = 1_000_000
 
@@ -369,7 +369,7 @@ func resolveAliases(n *yaml.Node, budget *int) (*yaml.Node, error) {
 	return &c, nil
 }
 
-// UnmarshalYAML reads the cases in recipe order.
+// UnmarshalYAML reads the cases in definition order.
 func (c *Cases) UnmarshalYAML(n *yaml.Node) error {
 	if n.Kind != yaml.MappingNode {
 		return fmt.Errorf("line %d: case must be a mapping", n.Line)

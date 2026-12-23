@@ -98,8 +98,8 @@ jobs:
       - name: Build image
         run: docker build -t stogarr:ci .
 
-  recipes:
-    name: recipes
+  definitions:
+    name: definitions
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -115,8 +115,8 @@ jobs:
           go-version-file: go.mod
           check-latest: true
 
-      - name: Report readable Jackett recipes
-        run: make recipes-report
+      - name: Report readable Jackett definitions
+        run: make definitions-report
 
   gitleaks:
     name: gitleaks

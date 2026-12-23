@@ -13,7 +13,7 @@ body:
     id: indexer
     attributes:
       label: Indexer
-      description: The tracker or recipe involved, if any.
+      description: The tracker or definition involved, if any.
   - type: input
     id: version
     attributes:

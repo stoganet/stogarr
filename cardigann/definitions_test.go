@@ -6,17 +6,17 @@ import (
 	"testing"
 )
 
-// TestJackettRecipes reports how many of Jackett's recipes the engine can read.
-// It runs only when STOGARR_RECIPES_DIR points at them (see `make recipes`), so the
-// recipes, which are GPL-2.0, never need to be in this repository.
-func TestJackettRecipes(t *testing.T) {
-	dir := os.Getenv("STOGARR_RECIPES_DIR")
+// TestJackettDefinitions reports how many of Jackett's definitions the engine can read.
+// It runs only when STOGARR_DEFINITIONS_DIR points at them (see `make definitions`), so the
+// definitions, which are GPL-2.0, never need to be in this repository.
+func TestJackettDefinitions(t *testing.T) {
+	dir := os.Getenv("STOGARR_DEFINITIONS_DIR")
 	if dir == "" {
-		t.Skip("STOGARR_RECIPES_DIR not set; run `make recipes-report`")
+		t.Skip("STOGARR_DEFINITIONS_DIR not set; run `make definitions-report`")
 	}
 	files, err := filepath.Glob(filepath.Join(dir, "*.yml"))
 	if err != nil || len(files) == 0 {
-		t.Fatalf("no recipes in %s: %v", dir, err)
+		t.Fatalf("no definitions in %s: %v", dir, err)
 	}
 
 	failed := 0
@@ -38,10 +38,10 @@ func TestJackettRecipes(t *testing.T) {
 			t.Errorf("%s now loads, remove it from knownFailures", name)
 		}
 	}
-	t.Logf("read %d of %d recipes", len(files)-failed, len(files))
+	t.Logf("read %d of %d definitions", len(files)-failed, len(files))
 }
 
-// knownFailures are recipes the engine cannot read yet. They use YAML escapes
+// knownFailures are definitions the engine cannot read yet. They use YAML escapes
 // that YamlDotNet accepts and go-yaml rejects.
 var knownFailures = map[string]bool{
 	"arabtorrents.yml":  true,
