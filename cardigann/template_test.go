@@ -97,7 +97,6 @@ func TestTemplateExecute(t *testing.T) {
 		{name: "eq with literal", text: `{{ if eq .Config.sort "added" }}a{{ else }}b{{ end }}`, want: "a"},
 		{name: "ne with literal", text: `{{ if ne .Config.sort "added" }}a{{ else }}b{{ end }}`, want: "b"},
 		{name: "range with index", text: "{{ range $i, $e := .Categories }}c[{{ $i }}]={{ $e }}&{{ end }}", want: "c[0]=8&c[1]=9&"},
-		{name: "if on a range index", text: "{{ range $i, $e := .Categories }}{{ if $i }}+{{ end }}{{ $e }}{{ end }}", want: "8+9"},
 		{name: "print a range index in brackets", text: "{{ range $i, $e := .Categories }}{{ ($i) }}{{ end }}", want: "01"},
 		{name: "range with dot", text: "{{ range .Config.tags }}t={{ . }}&{{ end }}", want: "t=a&t=b&"},
 		{name: "range escapes elements", text: "{{ range .Categories }}{{ . }},{{ end }}", escape: true, set: map[string]any{"Categories": []string{"a b"}}, want: "a+b,"},
@@ -196,6 +195,8 @@ func TestParseTemplateRejects(t *testing.T) {
 		{name: "eq on a range element", text: `{{ range $n, $v := .Categories }}{{ if eq $v "x" }}a{{ end }}{{ end }}`, want: "can only be printed"},
 		{name: "range variable in brackets", text: `{{ range $i, $e := .Categories }}{{ if eq ($i) "0" }}a{{ end }}{{ end }}`, want: "can only be printed"},
 		{name: "range variable inside and", text: `{{ range $i, $e := .Categories }}{{ if eq (and $i $e) "0" }}a{{ end }}{{ end }}`, want: "can only be printed"},
+		{name: "if on a range index", text: "{{ range $i, $e := .Categories }}{{ if $i }}a{{ end }}{{ end }}", want: "can only be printed"},
+		{name: "if on a range index in brackets", text: "{{ range $i, $e := .Categories }}{{ if ($i) }}a{{ end }}{{ end }}", want: "can only be printed"},
 		{name: "eq on true or false", text: `{{ if eq (eq .Keywords "x") "true" }}a{{ end }}`, want: "does not give text"},
 		{name: "join separator not literal", text: `{{ join .Categories .Keywords }}`, want: "join"},
 	}

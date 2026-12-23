@@ -211,6 +211,10 @@ func (c *checker) node(n parse.Node, inRange bool) error {
 	case *parse.ActionNode:
 		return c.pipe(n.Pipe, inRange, false, textKind)
 	case *parse.IfNode:
+		// Jackett's if only reads names that start with a dot.
+		if v := findVariable(n.Pipe); v != nil {
+			return fmt.Errorf("if %s: %s can only be printed", n.Pipe, v)
+		}
 		if err := c.pipe(n.Pipe, inRange, false, anyKind); err != nil {
 			return err
 		}
