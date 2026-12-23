@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -230,6 +231,12 @@ func Parse(data []byte) (*Definition, error) {
 	dec.KnownFields(true)
 	var d Definition
 	if err := dec.Decode(&d); err != nil {
+		return nil, fmt.Errorf("parse recipe yaml: %w", err)
+	}
+	var extra yaml.Node
+	if err := dec.Decode(&extra); err == nil {
+		return nil, errors.New("recipe must be one document")
+	} else if !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("parse recipe yaml: %w", err)
 	}
 	if err := d.validate(); err != nil {

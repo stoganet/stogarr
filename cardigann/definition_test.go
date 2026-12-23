@@ -180,6 +180,8 @@ func TestParseRejects(t *testing.T) {
 		{"case as a list", strings.Replace(minimal, "      selector: a\n", "      case: [a]\n", 1), "case must be a mapping"},
 		{"case value as a list", strings.Replace(minimal, "      selector: a\n", "      case:\n        a: [b]\n", 1), "case value must be a single value"},
 		{"not yaml", "id: [", "yaml"},
+		{"second document", minimal + "---\nbogus: 1\n", "one document"},
+		{"broken second document", minimal + "---\nid: [\n", "yaml"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
