@@ -253,6 +253,9 @@ func (c *checker) command(cmd *parse.CommandNode, inRange bool, want kind) error
 	args := cmd.Args[1:]
 	switch fn.Ident {
 	case "and", "or":
+		if want == listKind {
+			return fmt.Errorf("%s does not give a list", cmd)
+		}
 	case "eq", "ne":
 		// They give true or false, which only a condition can use.
 		if want != anyKind {
@@ -273,6 +276,14 @@ func (c *checker) command(cmd *parse.CommandNode, inRange bool, want kind) error
 	case "and", "or":
 		if len(args) < 2 {
 			return fmt.Errorf("%s needs two or more values", cmd)
+		}
+		// Jackett reads their values as text and takes a list as empty, so a list is refused.
+		for _, a := range args {
+			if f, ok := a.(*parse.FieldNode); ok {
+				if list, _ := c.lookup(f.Ident); list {
+					return fmt.Errorf("%s is a list", f)
+				}
+			}
 		}
 		// They give one of their values, so each must fit where the result goes.
 		return c.operands(args, inRange, false, want)

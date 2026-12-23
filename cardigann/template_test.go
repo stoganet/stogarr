@@ -185,6 +185,10 @@ func TestParseTemplateRejects(t *testing.T) {
 		{name: "re_replace on a list", text: `{{ re_replace .Categories "a" "b" }}`, want: "is a list"},
 		{name: "print true or false", text: `{{ eq .Keywords "x" }}`, want: "does not give text"},
 		{name: "print or with a list", text: "{{ or .Keywords .Categories }}", want: "is a list"},
+		{name: "or with a list in a condition", text: "{{ if or .Categories .Keywords }}a{{ end }}", want: "is a list"},
+		{name: "and with a list in a condition", text: "{{ if and .Keywords .Categories }}a{{ end }}", want: "is a list"},
+		{name: "range over or", text: "{{ range (or .Categories .Query.Categories) }}x{{ end }}", want: "does not give a list"},
+		{name: "join over and", text: `{{ join (and .Categories .Query.Categories) "," }}`, want: "does not give a list"},
 		{name: "eq on true or false", text: `{{ if eq (eq .Keywords "x") "true" }}a{{ end }}`, want: "does not give text"},
 		{name: "join separator not literal", text: `{{ join .Categories .Keywords }}`, want: "join"},
 	}
