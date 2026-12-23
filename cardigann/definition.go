@@ -300,7 +300,7 @@ func (f *Fields) UnmarshalYAML(n *yaml.Node) error {
 		return fmt.Errorf("line %d: fields must be a mapping", n.Line)
 	}
 	seen := map[string]bool{}
-	budget := maxResolvedNodes
+	budget := maxResolvedSize
 	out := make(Fields, 0, len(n.Content)/2)
 	for i := 0; i < len(n.Content); i += 2 {
 		key := n.Content[i]
@@ -345,15 +345,16 @@ func decodeStrict(n *yaml.Node, v any, budget *int) error {
 	return nil
 }
 
-// maxResolvedNodes caps how many nodes a recipe's fields may hold once aliases are expanded.
-const maxResolvedNodes = 10_000
+// maxResolvedSize caps the size of a recipe's fields once aliases are expanded.
+// Each node counts as 1 plus the length of its value.
+const maxResolvedSize = 1_000_000
 
 // resolveAliases returns a copy of n with every alias replaced by a copy of the node it points to.
 func resolveAliases(n *yaml.Node, budget *int) (*yaml.Node, error) {
 	if n.Kind == yaml.AliasNode {
 		return resolveAliases(n.Alias, budget)
 	}
-	if *budget--; *budget < 0 {
+	if *budget -= 1 + len(n.Value); *budget < 0 {
 		return nil, errors.New("value too large after resolving aliases")
 	}
 	c := *n

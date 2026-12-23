@@ -136,10 +136,16 @@ func TestParseStopsAliasBombs(t *testing.T) {
 	for i := range 100 {
 		wide += fmt.Sprintf("    _copy%d: *big\n", i)
 	}
+	// Few aliases of one long value would each copy it in full.
+	long := "    _long: &long\n      selector: " + strings.Repeat("x", 100_000) + "\n"
+	for i := range 20 {
+		long += fmt.Sprintf("    _copy%d: *long\n", i)
+	}
 	tests := []struct {
 		name string
 		src  string
 	}{
+		{"long value aliased", strings.Replace(minimal, "    title:\n", long+"    title:\n", 1)},
 		{"nested aliases", strings.Replace(minimal, "      selector: a\n", "      selector: a\n"+deep, 1)},
 		{"many fields aliasing one", strings.Replace(minimal, "    title:\n", wide+"    title:\n", 1)},
 		{"alias inside itself", strings.Replace(minimal, "      selector: a\n", "      selector: a\n      filters: &a\n        - name: append\n          args: [*a]\n", 1)},
