@@ -97,6 +97,8 @@ func TestTemplateExecute(t *testing.T) {
 		{name: "eq with literal", text: `{{ if eq .Config.sort "added" }}a{{ else }}b{{ end }}`, want: "a"},
 		{name: "ne with literal", text: `{{ if ne .Config.sort "added" }}a{{ else }}b{{ end }}`, want: "b"},
 		{name: "range with index", text: "{{ range $i, $e := .Categories }}c[{{ $i }}]={{ $e }}&{{ end }}", want: "c[0]=8&c[1]=9&"},
+		{name: "if on a range index", text: "{{ range $i, $e := .Categories }}{{ if $i }}+{{ end }}{{ $e }}{{ end }}", want: "8+9"},
+		{name: "print a range index in brackets", text: "{{ range $i, $e := .Categories }}{{ ($i) }}{{ end }}", want: "01"},
 		{name: "range with dot", text: "{{ range .Config.tags }}t={{ . }}&{{ end }}", want: "t=a&t=b&"},
 		{name: "range escapes elements", text: "{{ range .Categories }}{{ . }},{{ end }}", escape: true, set: map[string]any{"Categories": []string{"a b"}}, want: "a+b,"},
 		{name: "range over unset query categories", text: "[{{ range .Query.Categories }}c={{ . }}&{{ end }}]", set: map[string]any{"Query": queryValues(map[string]any{"Categories": nil})}, want: "[]"},
