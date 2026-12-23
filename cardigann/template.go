@@ -272,6 +272,13 @@ func (c *checker) command(cmd *parse.CommandNode, inRange bool, want kind) error
 	default:
 		return fmt.Errorf("function %s is not allowed", fn.Ident)
 	}
+	// Jackett only prints range variables, and Go keeps the index as a number,
+	// which eq and re_replace fail on when the template runs.
+	for _, a := range args {
+		if v := findVariable(a); v != nil {
+			return fmt.Errorf("%s: %s can only be printed", cmd, v)
+		}
+	}
 	switch fn.Ident {
 	case "and", "or":
 		if len(args) < 2 {
@@ -416,6 +423,23 @@ var dotnetBlockNames = strings.NewReplacer(
 	`\p{IsCJKUnifiedIdeographs}`, `\p{Han}`,
 	`\P{IsCJKUnifiedIdeographs}`, `\P{Han}`,
 )
+
+// findVariable returns the first variable in n, also inside brackets, or nil if there is none.
+func findVariable(n parse.Node) *parse.VariableNode {
+	switch n := n.(type) {
+	case *parse.VariableNode:
+		return n
+	case *parse.PipeNode:
+		for _, cmd := range n.Cmds {
+			for _, a := range cmd.Args {
+				if v := findVariable(a); v != nil {
+					return v
+				}
+			}
+		}
+	}
+	return nil
+}
 
 func isString(n parse.Node) bool {
 	_, ok := n.(*parse.StringNode)

@@ -189,6 +189,11 @@ func TestParseTemplateRejects(t *testing.T) {
 		{name: "and with a list in a condition", text: "{{ if and .Keywords .Categories }}a{{ end }}", want: "is a list"},
 		{name: "range over or", text: "{{ range (or .Categories .Query.Categories) }}x{{ end }}", want: "does not give a list"},
 		{name: "join over and", text: `{{ join (and .Categories .Query.Categories) "," }}`, want: "does not give a list"},
+		{name: "eq on a range index", text: `{{ range $i, $e := .Categories }}{{ if eq $i "0" }}a{{ end }}{{ end }}`, want: "can only be printed"},
+		{name: "re_replace on a range index", text: `{{ range $i, $e := .Categories }}{{ re_replace $i "0" "x" }}{{ end }}`, want: "can only be printed"},
+		{name: "eq on a range element", text: `{{ range $n, $v := .Categories }}{{ if eq $v "x" }}a{{ end }}{{ end }}`, want: "can only be printed"},
+		{name: "range variable in brackets", text: `{{ range $i, $e := .Categories }}{{ if eq ($i) "0" }}a{{ end }}{{ end }}`, want: "can only be printed"},
+		{name: "range variable inside and", text: `{{ range $i, $e := .Categories }}{{ if eq (and $i $e) "0" }}a{{ end }}{{ end }}`, want: "can only be printed"},
 		{name: "eq on true or false", text: `{{ if eq (eq .Keywords "x") "true" }}a{{ end }}`, want: "does not give text"},
 		{name: "join separator not literal", text: `{{ join .Categories .Keywords }}`, want: "join"},
 	}
