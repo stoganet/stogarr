@@ -3,7 +3,6 @@ package cardigann
 import (
 	"os"
 	"path/filepath"
-	"sort"
 	"testing"
 )
 
@@ -20,30 +19,33 @@ func TestJackettRecipes(t *testing.T) {
 		t.Fatalf("no recipes in %s: %v", dir, err)
 	}
 
-	failed := map[string]string{}
+	failed := 0
 	for _, f := range files {
 		data, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatalf("read %s: %v", f, err)
 		}
-		if _, err := Parse(data); err != nil {
-			failed[filepath.Base(f)] = err.Error()
+		name := filepath.Base(f)
+		_, err = Parse(data)
+		switch {
+		case err != nil && knownFailures[name]:
+			failed++
+			t.Logf("cannot read %s, a known failure: %v", name, err)
+		case err != nil:
+			failed++
+			t.Errorf("cannot read %s: %v", name, err)
+		case knownFailures[name]:
+			t.Errorf("%s now loads, remove it from knownFailures", name)
 		}
 	}
+	t.Logf("read %d of %d recipes", len(files)-failed, len(files))
+}
 
-	names := make([]string, 0, len(failed))
-	for n := range failed {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	for _, n := range names {
-		t.Logf("cannot read %s: %s", n, failed[n])
-	}
-	t.Logf("read %d of %d recipes", len(files)-len(failed), len(files))
-
-	for _, required := range []string{"torrentleech.yml"} {
-		if msg, ok := failed[required]; ok {
-			t.Errorf("%s must load: %s", required, msg)
-		}
-	}
+// knownFailures are recipes the engine cannot read yet. They use YAML escapes
+// that YamlDotNet accepts and go-yaml rejects.
+var knownFailures = map[string]bool{
+	"arabtorrents.yml":  true,
+	"btarg.yml":         true,
+	"swarmazon-api.yml": true,
+	"tormac.yml":        true,
 }
