@@ -1,0 +1,238 @@
+package cardigann
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+var testSettings = []Setting{
+	{Name: "username", Type: "text"},
+	{Name: "password", Type: "password"},
+	{Name: "freeleech", Type: "checkbox"},
+	{Name: "exclude_scene", Type: "checkbox"},
+	{Name: "sort", Type: "select"},
+	{Name: "type", Type: "select"},
+	{Name: "tags", Type: "multi-select"},
+}
+
+func testScope() scope {
+	s := scope{config: map[string]bool{}, query: true, keywords: true}
+	for _, st := range testSettings {
+		s.config[st.Name] = st.Type == "multi-select"
+	}
+	s.config["sitelink"] = false
+	return s
+}
+
+func testValues() map[string]any {
+	v := baseValues(testSettings, map[string]any{
+		"username":      "alice",
+		"password":      "pass word",
+		"freeleech":     true,
+		"exclude_scene": false,
+		"sort":          "added",
+		"type":          "desc",
+		"tags":          []string{"a", "b"},
+	}, "https://example.org/", time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC))
+	v["Query"] = queryValues(map[string]any{"Q": "the matrix"})
+	v["Keywords"] = "the matrix"
+	v["Categories"] = []string{"8", "9"}
+	return v
+}
+
+const searchPath = `torrents/browse/list{{ if .Categories }}/categories/{{ join .Categories "," }}{{ else }}{{ end }}{{ if or .Config.freeleech .Config.exclude_scene }}/facets/tags:{{ else }}{{ end }}{{ if .Config.freeleech }}FREELEECH{{ else }}{{ end }}{{ if and .Config.freeleech .Config.exclude_scene }},{{ else }}{{ end }}{{ if .Config.exclude_scene }}nonscene{{ else }}{{ end }}/{{ if .Query.IMDBID }}imdbID/{{ .Query.IMDBID }}/{{ else }}exact/1/query/{{ .Keywords }}/{{ end }}{{ if .Keywords }}{{ else }}newfilter/2/{{ end }}orderby/{{ .Config.sort }}/order/{{ .Config.type }}`
+
+func TestTemplateExecute(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		text    string
+		results map[string]bool
+		escape  bool
+		set     map[string]any
+		want    string
+	}{
+		{
+			name:   "search path with keywords",
+			text:   searchPath,
+			escape: true,
+			want:   "torrents/browse/list/categories/8%2C9/facets/tags:FREELEECH/exact/1/query/the+matrix/orderby/added/order/desc",
+		},
+		{
+			name:   "search path with imdb id and no keywords",
+			text:   searchPath,
+			escape: true,
+			set: map[string]any{
+				"Query":      queryValues(map[string]any{"IMDBID": "tt0133093"}),
+				"Keywords":   "",
+				"Categories": []string{},
+			},
+			want: "torrents/browse/list/facets/tags:FREELEECH/imdbID/tt0133093/newfilter/2/orderby/added/order/desc",
+		},
+		{name: "login input", text: "{{ .Config.password }}", want: "pass word"},
+		{name: "sitelink", text: "Login page detected at {{ .Config.sitelink }}.", want: "Login page detected at https://example.org/."},
+		{name: "checkbox off prints nothing", text: "[{{ .Config.exclude_scene }}]", want: "[]"},
+		{name: "checkbox on is True", text: "{{ .Config.freeleech }}", want: "True"},
+		{name: "True and False", text: "{{ .True }}[{{ .False }}]", want: "True[]"},
+		{name: "missing query value prints nothing", text: "[{{ .Query.Album }}]", want: "[]"},
+		{name: "spaces only setting is false", text: "{{ if .Config.username }}yes{{ else }}no{{ end }}", set: map[string]any{"Config": baseValues(testSettings, map[string]any{"username": "  "}, "", time.Time{})["Config"]}, want: "no"},
+		{name: "spaces only query is false", text: "{{ if .Query.Q }}yes{{ else }}no{{ end }}", set: map[string]any{"Query": queryValues(map[string]any{"Q": " "})}, want: "no"},
+		{name: "if without else", text: "{{ if .Config.freeleech }}fl{{ end }}", want: "fl"},
+		{name: "empty list is false", text: "{{ if .Categories }}yes{{ else }}no{{ end }}", set: map[string]any{"Categories": []string{}}, want: "no"},
+		{
+			name:    "result of earlier field",
+			text:    "{{ if .Result.title_test }}{{ .Result.title_test }}{{ else }}No title{{ end }}",
+			results: map[string]bool{"title_test": true},
+			set:     map[string]any{"Result": map[string]any{"title_test": "Some.Release"}},
+			want:    "Some.Release",
+		},
+		{
+			name:    "empty result takes else",
+			text:    "{{ if .Result.title_test }}{{ .Result.title_test }}{{ else }}No title{{ end }}",
+			results: map[string]bool{"title_test": true},
+			set:     map[string]any{"Result": map[string]any{"title_test": ""}},
+			want:    "No title",
+		},
+		{name: "eq with literal", text: `{{ if eq .Config.sort "added" }}a{{ else }}b{{ end }}`, want: "a"},
+		{name: "ne with literal", text: `{{ if ne .Config.sort "added" }}a{{ else }}b{{ end }}`, want: "b"},
+		{name: "range with index", text: "{{ range $i, $e := .Categories }}c[{{ $i }}]={{ $e }}&{{ end }}", want: "c[0]=8&c[1]=9&"},
+		{name: "range with dot", text: "{{ range .Config.tags }}t={{ . }}&{{ end }}", want: "t=a&t=b&"},
+		{name: "range escapes elements", text: "{{ range .Categories }}{{ . }},{{ end }}", escape: true, set: map[string]any{"Categories": []string{"a b"}}, want: "a+b,"},
+		{name: "print or", text: "{{ or .Query.Album .Keywords }}", want: "the matrix"},
+		{name: "join a multi-select", text: `{{ join .Config.tags "," }}`, want: "a,b"},
+		{name: "calls in brackets", text: `{{ if and (eq .Query.IMDBID .False) (.Keywords) }}k{{ else }}i{{ end }}`, want: "k"},
+		{name: "re_replace", text: `{{ re_replace .Keywords "[^a-zA-Z0-9]+" "%" }}`, want: "the%matrix"},
+		{name: "re_replace group", text: `{{ re_replace .Keywords "(\\w+) (\\w+)" "$2 $1" }}`, want: "matrix the"},
+		{name: "re_replace .NET block name", text: `{{ re_replace .Keywords "\\p{IsCyrillic}+" "x" }}`, set: map[string]any{"Keywords": "a мир"}, want: "a x"},
+		{name: "escape leaves literal text", text: "a b/{{ .Keywords }}", escape: true, want: "a b/the+matrix"},
+		{name: "today year", text: "{{ .Today.Year }}", want: "2026"},
+		{name: "today year in January is last year", text: "{{ .Today.Year }}", set: map[string]any{"Today": map[string]any{"Year": todayYear(time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC))}}, want: "2025"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := testScope()
+			s.results = tt.results
+			tmpl, err := parseTemplate(tt.text, s, tt.escape)
+			if err != nil {
+				t.Fatalf("parseTemplate() error = %v", err)
+			}
+			v := testValues()
+			for k, x := range tt.set {
+				v[k] = x
+			}
+			got, err := tmpl.execute(v)
+			if err != nil {
+				t.Fatalf("execute() error = %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("execute() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseTemplateRejects(t *testing.T) {
+	t.Parallel()
+	login := testScope()
+	login.query = false
+	login.keywords = false
+	download := testScope()
+	download.query = false
+	download.keywords = false
+	download.download = true
+	fields := testScope()
+	fields.results = map[string]bool{"title": true}
+	tests := []struct {
+		name  string
+		text  string
+		scope scope
+		want  string
+	}{
+		{name: "bad syntax", text: "{{ if .Keywords }}", want: "unexpected EOF"},
+		{name: "hyphenated name", text: "{{ .Config.cat-id }}", want: "bad character"},
+		{name: "unknown setting", text: "{{ .Config.nope }}", want: ".Config.nope"},
+		{name: "unknown name", text: "{{ .Nope }}", want: ".Nope"},
+		{name: "unknown query", text: "{{ .Query.Nope }}", want: ".Query.Nope"},
+		{name: "too deep", text: "{{ .Config.sort.x }}", want: ".Config.sort.x"},
+		{name: "query in login", text: "{{ .Query.Q }}", scope: login, want: ".Query.Q"},
+		{name: "keywords in login", text: "{{ .Keywords }}", scope: login, want: ".Keywords"},
+		{name: "result outside fields", text: "{{ .Result.title }}", want: ".Result.title"},
+		{name: "later result", text: "{{ .Result.size }}", scope: fields, want: ".Result.size"},
+		{name: "download uri outside download", text: "{{ .DownloadUri.AbsoluteUri }}", want: ".DownloadUri.AbsoluteUri"},
+		{name: "unknown download uri part", text: "{{ .DownloadUri.Nope }}", scope: download, want: ".DownloadUri.Nope"},
+		{name: "define", text: `{{ define "x" }}a{{ end }}`, want: "define"},
+		{name: "template call", text: `{{ template "x" }}`, want: "template"},
+		{name: "block", text: `{{ block "x" . }}a{{ end }}`, want: "define"},
+		{name: "with", text: "{{ with .Keywords }}a{{ end }}", want: "with"},
+		{name: "pipeline", text: "{{ .Keywords | printf }}", want: "pipeline"},
+		{name: "other function", text: "{{ printf .Keywords }}", want: "printf"},
+		{name: "variable declaration", text: "{{ $x := .Keywords }}", want: "variable"},
+		{name: "number literal", text: "{{ 1 }}", want: "1"},
+		{name: "field inside range", text: "{{ range .Categories }}{{ .Keywords }}{{ end }}", want: "range"},
+		{name: "re_replace bad regex", text: `{{ re_replace .Keywords "(" "x" }}`, want: "re_replace"},
+		{name: "re_replace pattern not literal", text: `{{ re_replace .Keywords .Keywords "x" }}`, want: "re_replace"},
+		{name: "re_replace wrong arity", text: `{{ re_replace .Keywords "a" }}`, want: "re_replace"},
+		{name: "range over text", text: "{{ range .Config.password }}x{{ end }}", want: "not a list"},
+		{name: "range over a call", text: `{{ range (join .Categories ",") }}x{{ end }}`, want: "does not give a list"},
+		{name: "join over text", text: `{{ join .Keywords "," }}`, want: "not a list"},
+		{name: "print a list", text: "{{ .Categories }}", want: "is a list"},
+		{name: "eq on a list", text: `{{ if eq .Categories "x" }}a{{ end }}`, want: "is a list"},
+		{name: "re_replace on a list", text: `{{ re_replace .Categories "a" "b" }}`, want: "is a list"},
+		{name: "print true or false", text: `{{ eq .Keywords "x" }}`, want: "does not give text"},
+		{name: "print or with a list", text: "{{ or .Keywords .Categories }}", want: "is a list"},
+		{name: "eq on true or false", text: `{{ if eq (eq .Keywords "x") "true" }}a{{ end }}`, want: "does not give text"},
+		{name: "join separator not literal", text: `{{ join .Categories .Keywords }}`, want: "join"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := tt.scope
+			if s.config == nil {
+				s = testScope()
+			}
+			_, err := parseTemplate(tt.text, s, false)
+			if err == nil {
+				t.Fatal("parseTemplate() error = nil")
+			}
+			if !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("parseTemplate() error = %v, want it to mention %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestTemplateErrorHidesValues(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		text string
+		set  map[string]any
+	}{
+		{name: "regex time-out", text: `{{ re_replace .Config.password "(a+)+$" "x" }}`},
+		// The load check refuses this, so a wrong value type stands in for a check that misses a case.
+		{name: "range over text", text: "{{ range .Categories }}x{{ end }}", set: map[string]any{"Categories": "secret"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			tmpl, err := parseTemplate(tt.text, testScope(), false)
+			if err != nil {
+				t.Fatalf("parseTemplate() error = %v", err)
+			}
+			v := testValues()
+			v["Config"].(map[string]any)["password"] = strings.Repeat("a", 50_000) + "!secret"
+			for k, x := range tt.set {
+				v[k] = x
+			}
+			_, err = tmpl.execute(v)
+			if err == nil {
+				t.Fatal("execute() error = nil")
+			}
+			if strings.Contains(err.Error(), "secret") || strings.Contains(err.Error(), "aaaa") {
+				t.Errorf("execute() error contains a value: %.200s", err)
+			}
+		})
+	}
+}

@@ -262,6 +262,7 @@ func (d *Definition) validate() error {
 	if len(d.Search.Fields) == 0 {
 		errs = append(errs, errors.New("search.fields is required"))
 	}
+	errs = append(errs, d.checkTemplates())
 	return errors.Join(errs...)
 }
 
