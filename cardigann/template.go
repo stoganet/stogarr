@@ -124,7 +124,7 @@ func (t *definitionTemplate) execute(v map[string]any) (string, error) {
 func baseValues(settings []Setting, config map[string]any, sitelink string, today time.Time) map[string]any {
 	c := map[string]any{"sitelink": sitelink}
 	for _, s := range settings {
-		c[s.Name] = templateValue(config[s.Name])
+		c[s.Name] = templateValue(config[s.Name], s.Type == "multi-select")
 	}
 	return map[string]any{
 		"Config": c,
@@ -142,14 +142,22 @@ func queryValues(q map[string]any) map[string]any {
 	}
 	out["Categories"] = []string{}
 	for name, v := range q {
-		out[name] = templateValue(v)
+		out[name] = templateValue(v, name == "Categories")
 	}
 	return out
 }
 
 // templateValue stores a value the way Jackett's templates see it: an unset, off
 // or spaces-only value is empty text, and a checkbox that is on is "True".
-func templateValue(v any) any {
+// A list value is always a list, empty unless v is one, because the load check
+// lets lists reach join and range.
+func templateValue(v any, list bool) any {
+	if list {
+		if l, ok := v.([]string); ok {
+			return l
+		}
+		return []string{}
+	}
 	switch v := v.(type) {
 	case nil:
 		return ""
@@ -166,7 +174,7 @@ func templateValue(v any) any {
 		}
 		return v
 	default:
-		return templateValue(fmt.Sprint(v))
+		return templateValue(fmt.Sprint(v), false)
 	}
 }
 
