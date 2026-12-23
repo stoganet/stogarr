@@ -1,2 +1,4 @@
+github.com/dlclark/regexp2/v2 v2.16.0 h1:4YNQCnh9Pys5cl27TBo3pzE8ln4/kQrBd7EeeOF56sM=
+github.com/dlclark/regexp2/v2 v2.16.0/go.mod h1:avUrQvPaLz2DrFNHJF0taWAFFX2C1GMSSoeiqFjcBmU=
 go.yaml.in/yaml/v3 v3.0.6 h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=
 go.yaml.in/yaml/v3 v3.0.6/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
