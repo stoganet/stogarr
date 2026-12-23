@@ -47,9 +47,9 @@ func (d *Definition) checkTemplates() error {
 	c.text("search.path", s.Path, search, true)
 	json := false
 	for i, p := range s.Paths {
-		place := fmt.Sprintf("search.paths[%d]", i)
-		c.text(place+".path", p.Path, search, true)
-		c.inputs(place+".inputs", p.Inputs, search)
+		path := fmt.Sprintf("search.paths[%d]", i)
+		c.text(path+".path", p.Path, search, true)
+		c.inputs(path+".inputs", p.Inputs, search)
 		json = json || p.Response != nil && p.Response.Type == "json"
 	}
 	c.inputs("search.inputs", s.Inputs, search)
@@ -95,57 +95,57 @@ func (d *Definition) checkTemplates() error {
 	return errors.Join(c.errs...)
 }
 
-func (c *templateChecks) text(place, text string, s scope, escape bool) {
+func (c *templateChecks) text(path, text string, s scope, escape bool) {
 	if _, err := parseTemplate(text, s, escape); err != nil {
-		c.errs = append(c.errs, fmt.Errorf("%s: %w", place, err))
+		c.errs = append(c.errs, fmt.Errorf("%s: %w", path, err))
 	}
 }
 
 // inputs checks request inputs. Jackett URL-encodes the values of a "$raw" input.
-func (c *templateChecks) inputs(place string, inputs map[string]Scalar, s scope) {
+func (c *templateChecks) inputs(path string, inputs map[string]Scalar, s scope) {
 	for _, k := range slices.Sorted(maps.Keys(inputs)) {
-		c.text(place+"."+k, string(inputs[k]), s, k == "$raw")
+		c.text(path+"."+k, string(inputs[k]), s, k == "$raw")
 	}
 }
 
 // headers checks request headers. Jackett sends only the first value of each.
-func (c *templateChecks) headers(place string, headers map[string][]string, s scope) {
+func (c *templateChecks) headers(path string, headers map[string][]string, s scope) {
 	for _, k := range slices.Sorted(maps.Keys(headers)) {
 		if v := headers[k]; len(v) > 0 {
-			c.text(place+"."+k, v[0], s, false)
+			c.text(path+"."+k, v[0], s, false)
 		}
 	}
 }
 
-func (c *templateChecks) errorChecks(place string, checks []ErrorCheck, s scope) {
+func (c *templateChecks) errorChecks(path string, checks []ErrorCheck, s scope) {
 	for i, e := range checks {
-		c.selector(fmt.Sprintf("%s[%d].message", place, i), e.Message, s)
+		c.selector(fmt.Sprintf("%s[%d].message", path, i), e.Message, s)
 	}
 }
 
-func (c *templateChecks) selector(place string, sel *Selector, s scope) {
+func (c *templateChecks) selector(path string, sel *Selector, s scope) {
 	if sel == nil {
 		return
 	}
-	c.text(place+".selector", sel.Selector, s, false)
-	c.text(place+".text", string(sel.Text), s, false)
-	c.text(place+".default", string(sel.Default), s, false)
+	c.text(path+".selector", sel.Selector, s, false)
+	c.text(path+".text", string(sel.Text), s, false)
+	c.text(path+".default", string(sel.Default), s, false)
 	for _, cs := range sel.Case {
-		c.text(place+".case."+cs.Selector, cs.Value, s, false)
+		c.text(path+".case."+cs.Selector, cs.Value, s, false)
 	}
-	c.filters(place+".filters", sel.Filters, s)
+	c.filters(path+".filters", sel.Filters, s)
 }
 
-func (c *templateChecks) fieldSelector(place string, sel *FieldSelector, s scope) {
+func (c *templateChecks) fieldSelector(path string, sel *FieldSelector, s scope) {
 	if sel == nil {
 		return
 	}
-	c.text(place+".selector", sel.Selector, s, false)
-	c.filters(place+".filters", sel.Filters, s)
+	c.text(path+".selector", sel.Selector, s, false)
+	c.filters(path+".filters", sel.Filters, s)
 }
 
 // filters checks the filter arguments Jackett fills in as templates.
-func (c *templateChecks) filters(place string, filters []Filter, s scope) {
+func (c *templateChecks) filters(path string, filters []Filter, s scope) {
 	for i, f := range filters {
 		arg := -1
 		switch f.Name {
@@ -155,7 +155,7 @@ func (c *templateChecks) filters(place string, filters []Filter, s scope) {
 			arg = 0
 		}
 		if arg >= 0 && arg < len(f.Args) {
-			c.text(fmt.Sprintf("%s[%d].args[%d]", place, i, arg), f.Args[arg], s, false)
+			c.text(fmt.Sprintf("%s[%d].args[%d]", path, i, arg), f.Args[arg], s, false)
 		}
 	}
 }
