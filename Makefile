@@ -40,4 +40,4 @@ $(RECIPES_DIR):
 	rm -rf $@.tmp
 
 recipes-report: recipes
-	STOGARR_RECIPES_DIR=$(CURDIR)/$(RECIPES_DIR) $(GO) test -count=1 -run TestJackettRecipes -v ./cardigann
+	STOGARR_RECIPES_DIR="$(CURDIR)/$(RECIPES_DIR)" $(GO) test -count=1 -run TestJackettRecipes -v ./cardigann
