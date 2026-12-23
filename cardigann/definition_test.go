@@ -142,6 +142,7 @@ func TestParseStopsAliasBombs(t *testing.T) {
 	}{
 		{"nested aliases", strings.Replace(minimal, "      selector: a\n", "      selector: a\n"+deep, 1)},
 		{"many fields aliasing one", strings.Replace(minimal, "    title:\n", wide+"    title:\n", 1)},
+		{"alias inside itself", strings.Replace(minimal, "      selector: a\n", "      selector: a\n      filters: &a\n        - name: append\n          args: [*a]\n", 1)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
