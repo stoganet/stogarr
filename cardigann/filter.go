@@ -3,6 +3,7 @@ package cardigann
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // maxFilterValue is the longest value a filter may give. It fits a whole reply,
@@ -76,10 +77,39 @@ func compileFilter(f Filter, s scope) (filterStep, error) {
 			if err != nil {
 				return "", err
 			}
+			if len(value)+len(text) > maxFilterValue {
+				return "", errFilterTooLarge
+			}
 			if before {
 				return text + value, nil
 			}
 			return value + text, nil
+		}, nil
+	case "replace":
+		if err := wantArgs(f, 2); err != nil {
+			return nil, err
+		}
+		from := f.Args[0]
+		// Jackett's .NET Replace fails on every value when from is empty, and Go's would put
+		// the replacement between every character, so neither is worth loading.
+		if from == "" {
+			return nil, errors.New("first argument is empty")
+		}
+		to, err := parseTemplate(f.Args[1], s, false)
+		if err != nil {
+			return nil, err
+		}
+		return func(value string, v map[string]any) (string, error) {
+			text, err := to.execute(v)
+			if err != nil {
+				return "", err
+			}
+			// ReplaceAll allocates its whole result first, so refuse before it does.
+			n := strings.Count(value, from)
+			if len(value)+n*(len(text)-len(from)) > maxFilterValue {
+				return "", errFilterTooLarge
+			}
+			return strings.ReplaceAll(value, from, text), nil
 		}, nil
 	}
 	return nil, nil
