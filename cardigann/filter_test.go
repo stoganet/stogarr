@@ -69,6 +69,15 @@ func TestCompileFilters(t *testing.T) {
 		{name: "validate every delimiter", filters: []Filter{{Name: "validate", Args: Args{"a, b, c, d, e, f, g, h, i, j, k, l, m"}}}, value: `a,b c/d)e(f.g;h[i]j"k|l:m`, want: "a,b,c,d,e,f,g,h,i,j,k,l,m"},
 		{name: "validate keeps each word once", filters: []Filter{{Name: "validate", Args: Args{"Drama, drama, Horror"}}}, value: "drama DRAMA horror", want: "drama,horror"},
 		{name: "validate without a known word", filters: []Filter{{Name: "validate", Args: Args{genres}}}, value: "Cooking", want: ""},
+		{name: "querystring", filters: []Filter{{Name: "querystring", Args: Args{"cat"}}}, value: "browse.php?cat=5&x=1", want: "5"},
+		{name: "querystring ignores case", filters: []Filter{{Name: "querystring", Args: Args{"cat"}}}, value: "browse.php?CAT=5", want: "5"},
+		{name: "querystring takes the first", filters: []Filter{{Name: "querystring", Args: Args{"cat"}}}, value: "?CAT=1&cat=2", want: "1"},
+		{name: "querystring decodes", filters: []Filter{{Name: "querystring", Args: Args{"name"}}}, value: "?name=a+b%20c", want: "a b c"},
+		{name: "querystring keeps a bad escape", filters: []Filter{{Name: "querystring", Args: Args{"name"}}}, value: "?name=a%zz", want: "a%zz"},
+		{name: "querystring stops at #", filters: []Filter{{Name: "querystring", Args: Args{"cat"}}}, value: "?cat=5#cat=6", want: "5"},
+		{name: "querystring pair without =", filters: []Filter{{Name: "querystring", Args: Args{"flag"}}}, value: "?flag&cat=5", want: ""},
+		{name: "querystring skips spaces before a name", filters: []Filter{{Name: "querystring", Args: Args{"cat"}}}, value: "?a=1& \tcat=5", want: "5"},
+		{name: "querystring with brackets", filters: []Filter{{Name: "querystring", Args: Args{"categories[]"}}}, value: "?categories%5B%5D=7", want: "7"},
 		{name: "prepend text", filters: []Filter{{Name: "prepend", Args: Args{"x "}}}, value: "a", want: "x a"},
 		{name: "replace", filters: []Filter{{Name: "replace", Args: Args{" & ", "_&_"}}}, value: "a & b", want: "a_&_b"},
 		{name: "replace every match", filters: []Filter{{Name: "replace", Args: Args{"-", "."}}}, value: "a-b-c", want: "a.b.c"},
@@ -120,6 +129,8 @@ func TestCompileFiltersRejects(t *testing.T) {
 		{name: "regexp with only group 5", filters: []Filter{{Name: "regexp", Args: Args{"(?<5>a)"}}}, want: []string{"[0] regexp: regex has no group 1"}},
 		{name: "validate without argument", filters: []Filter{{Name: "validate"}}, want: []string{"[0] validate: needs 1 argument, got 0"}},
 		{name: "validate with two arguments", filters: []Filter{{Name: "validate", Args: Args{"a", "b"}}}, want: []string{"[0] validate: needs 1 argument, got 2"}},
+		{name: "querystring without argument", filters: []Filter{{Name: "querystring"}}, want: []string{"[0] querystring: needs 1 argument, got 0"}},
+		{name: "querystring with two arguments", filters: []Filter{{Name: "querystring", Args: Args{"a", "b"}}}, want: []string{"[0] querystring: needs 1 argument, got 2"}},
 		{name: "append with a bad template", filters: []Filter{{Name: "append", Args: Args{"{{ .Nope }}"}}}, want: []string{"[0] append: ", ".Nope"}},
 		{name: "every error", filters: []Filter{{Name: "append"}, {Name: "append", Args: Args{"ok"}}, {Name: "append"}}, want: []string{"[0] append", "[2] append"}},
 	}
@@ -163,6 +174,39 @@ func TestFilterErrorHidesValues(t *testing.T) {
 			_, err = chain.run(secret, v)
 			if !errors.Is(err, errRegexTimeout) {
 				t.Fatalf("run() error = %v, want %v", err, errRegexTimeout)
+			}
+			if !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("run() error = %v, want it to mention %q", err, tt.want)
+			}
+			if strings.Contains(err.Error(), secret) {
+				t.Errorf("run() error = %v, contains the value", err)
+			}
+		})
+	}
+}
+
+func TestFilterRunErrors(t *testing.T) {
+	t.Parallel()
+	const secret = "0123456789abcdef"
+	tests := []struct {
+		name   string
+		filter Filter
+		value  string
+		want   string
+	}{
+		{name: "querystring without a query", filter: Filter{Name: "querystring", Args: Args{"cat"}}, value: "download.php/" + secret, want: "filter [0] querystring: link has no query"},
+		{name: "querystring without the parameter", filter: Filter{Name: "querystring", Args: Args{"cat"}}, value: "download.php?passkey=" + secret + "#cat=5", want: `filter [0] querystring: parameter "cat" not found`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			chain, err := compileFilters([]Filter{tt.filter}, testScope())
+			if err != nil {
+				t.Fatalf("compileFilters() error = %v", err)
+			}
+			_, err = chain.run(tt.value, testValues())
+			if err == nil {
+				t.Fatal("run() error = nil")
 			}
 			if !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("run() error = %v, want it to mention %q", err, tt.want)

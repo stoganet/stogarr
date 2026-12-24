@@ -3,8 +3,10 @@ package cardigann
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/dlclark/regexp2/v2"
 )
@@ -196,6 +198,31 @@ func compileFilter(f Filter, s scope) (filterStep, error) {
 			}
 			return strings.Join(kept, ","), nil
 		}, nil
+	case "querystring":
+		if err := wantArgs(f, 1); err != nil {
+			return nil, err
+		}
+		name := f.Args[0]
+		// The errors never quote the link, because a link can hold a passkey.
+		return func(value string, _ map[string]any) (string, error) {
+			_, query, ok := strings.Cut(value, "?")
+			if !ok {
+				return "", errors.New("link has no query")
+			}
+			query, _, _ = strings.Cut(query, "#")
+			for pair := range strings.SplitSeq(query, "&") {
+				k, v, hasValue := strings.Cut(pair, "=")
+				// Jackett skips spaces before a name that has a value.
+				if hasValue {
+					k = strings.TrimLeftFunc(k, unicode.IsSpace)
+				}
+				// Jackett matches parameter names in any case and takes the first.
+				if strings.EqualFold(queryUnescape(k), name) {
+					return queryUnescape(v), nil
+				}
+			}
+			return "", fmt.Errorf("parameter %q not found", name)
+		}, nil
 	}
 	return nil, nil
 }
@@ -216,4 +243,12 @@ func validateWords(s string) []string {
 	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
 		return strings.ContainsRune(`, /)(.;[]"|:`, r)
 	})
+}
+
+// queryUnescape decodes a query name or value, and keeps it as written when it has a bad escape.
+func queryUnescape(s string) string {
+	if u, err := url.QueryUnescape(s); err == nil {
+		return u
+	}
+	return s
 }
