@@ -39,3 +39,87 @@ func TestFilterChainRun(t *testing.T) {
 		})
 	}
 }
+
+func TestCompileFilters(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		filters []Filter
+		value   string
+		want    string
+	}{
+		{name: "no filters", value: "a", want: "a"},
+		{name: "append text", filters: []Filter{{Name: "append", Args: Args{" x"}}}, value: "a", want: "a x"},
+		{name: "append template", filters: []Filter{{Name: "append", Args: Args{"{{ if .Config.freeleech }} -tags:rar{{ else }}{{ end }}"}}}, value: "foo", want: "foo -tags:rar"},
+		{name: "in order", filters: []Filter{{Name: "append", Args: Args{"b"}}, {Name: "append", Args: Args{"c"}}}, value: "a", want: "abc"},
+		{name: "prepend text", filters: []Filter{{Name: "prepend", Args: Args{"x "}}}, value: "a", want: "x a"},
+		{name: "prepend template", filters: []Filter{{Name: "prepend", Args: Args{"{{ .Config.sitelink }}"}}}, value: "torrent/1", want: "https://example.org/torrent/1"},
+		{name: "unknown name skipped", filters: []Filter{{Name: "nope"}, {Name: "append", Args: Args{"!"}}}, value: "a", want: "a!"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			chain, err := compileFilters(tt.filters, testScope())
+			if err != nil {
+				t.Fatalf("compileFilters() error = %v", err)
+			}
+			got, err := chain.run(tt.value, testValues())
+			if err != nil {
+				t.Fatalf("run() error = %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("run() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestCompileFiltersRejects(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		filters []Filter
+		want    []string
+	}{
+		{name: "append without argument", filters: []Filter{{Name: "append"}}, want: []string{"[0] append: needs 1 argument, got 0"}},
+		{name: "append with two arguments", filters: []Filter{{Name: "append", Args: Args{"a", "b"}}}, want: []string{"[0] append: needs 1 argument, got 2"}},
+		{name: "prepend with two arguments", filters: []Filter{{Name: "prepend", Args: Args{"a", "b"}}}, want: []string{"[0] prepend: needs 1 argument, got 2"}},
+		{name: "append with a bad template", filters: []Filter{{Name: "append", Args: Args{"{{ .Nope }}"}}}, want: []string{"[0] append: ", ".Nope"}},
+		{name: "every error", filters: []Filter{{Name: "append"}, {Name: "append", Args: Args{"ok"}}, {Name: "append"}}, want: []string{"[0] append", "[2] append"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := compileFilters(tt.filters, testScope())
+			if err == nil {
+				t.Fatal("compileFilters() error = nil")
+			}
+			for _, w := range tt.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("compileFilters() error = %v, want it to mention %q", err, w)
+				}
+			}
+		})
+	}
+}
+
+func TestFilterErrorHidesValues(t *testing.T) {
+	t.Parallel()
+	secret := strings.Repeat("a", 40) + "!"
+	chain, err := compileFilters([]Filter{{Name: "append", Args: Args{`{{ re_replace .Config.password "(a+)+$" "x" }}`}}}, testScope())
+	if err != nil {
+		t.Fatalf("compileFilters() error = %v", err)
+	}
+	v := testValues()
+	v["Config"].(map[string]any)["password"] = secret
+	_, err = chain.run(secret, v)
+	if !errors.Is(err, errRegexTimeout) {
+		t.Fatalf("run() error = %v, want %v", err, errRegexTimeout)
+	}
+	if !strings.Contains(err.Error(), "filter [0] append") {
+		t.Errorf("run() error = %v, want it to name the filter", err)
+	}
+	if strings.Contains(err.Error(), secret) {
+		t.Errorf("run() error = %v, contains the value", err)
+	}
+}

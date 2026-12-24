@@ -1,6 +1,9 @@
 package cardigann
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
 // maxFilterValue is the longest value a filter may give. It fits a whole reply,
 // because preprocessing filters run on the reply body.
@@ -28,4 +31,67 @@ func (c filterChain) run(value string, v map[string]any) (string, error) {
 		}
 	}
 	return value, nil
+}
+
+// compileFilters prepares a definition's filter list, checked against scope s.
+// It reports every broken filter, each named by its place in the list.
+func compileFilters(filters []Filter, s scope) (filterChain, error) {
+	var chain filterChain
+	var errs []error
+	for i, f := range filters {
+		step, err := compileFilter(f, s)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("[%d] %s: %w", i, f.Name, err))
+			continue
+		}
+		// A filter that isn't built yet has no step and is skipped.
+		if step == nil {
+			continue
+		}
+		chain = append(chain, func(value string, v map[string]any) (string, error) {
+			out, err := step(value, v)
+			if err != nil {
+				return "", fmt.Errorf("filter [%d] %s: %w", i, f.Name, err)
+			}
+			return out, nil
+		})
+	}
+	return chain, errors.Join(errs...)
+}
+
+// compileFilter checks f's arguments, prepares what it needs once, and returns its step.
+func compileFilter(f Filter, s scope) (filterStep, error) {
+	switch f.Name {
+	case "append", "prepend":
+		if err := wantArgs(f, 1); err != nil {
+			return nil, err
+		}
+		t, err := parseTemplate(f.Args[0], s, false)
+		if err != nil {
+			return nil, err
+		}
+		before := f.Name == "prepend"
+		return func(value string, v map[string]any) (string, error) {
+			text, err := t.execute(v)
+			if err != nil {
+				return "", err
+			}
+			if before {
+				return text + value, nil
+			}
+			return value + text, nil
+		}, nil
+	}
+	return nil, nil
+}
+
+func wantArgs(f Filter, n int) error {
+	if len(f.Args) != n {
+		word := "arguments"
+		if n == 1 {
+			word = "argument"
+		}
+		return fmt.Errorf("needs %d %s, got %d", n, word, len(f.Args))
+	}
+	return nil
 }
