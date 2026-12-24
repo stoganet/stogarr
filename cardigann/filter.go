@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/dlclark/regexp2/v2"
 )
 
 // maxFilterValue is the longest value a filter may give. It fits a whole reply,
@@ -110,6 +112,35 @@ func compileFilter(f Filter, s scope) (filterStep, error) {
 				return "", errFilterTooLarge
 			}
 			return strings.ReplaceAll(value, from, text), nil
+		}, nil
+	case "re_replace":
+		if err := wantArgs(f, 2); err != nil {
+			return nil, err
+		}
+		re, err := compileRegex(f.Args[0])
+		if err != nil {
+			return nil, err
+		}
+		repl, err := parseTemplate(f.Args[1], s, false)
+		if err != nil {
+			return nil, err
+		}
+		// Unlike replace, the result isn't limited before it is built, because a replacement can
+		// insert groups of any length. Only a bad definition makes it multiply the value.
+		return func(value string, v map[string]any) (string, error) {
+			text, err := repl.execute(v)
+			if err != nil {
+				return "", err
+			}
+			out, err := re.Replace(value, text, -1, -1)
+			switch {
+			case errors.Is(err, regexp2.ErrMatchTimeout):
+				return "", errRegexTimeout
+			case err != nil:
+				// Not wrapped, because the replacement may hold a value.
+				return "", errors.New("bad replacement")
+			}
+			return out, nil
 		}, nil
 	}
 	return nil, nil

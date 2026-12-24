@@ -52,6 +52,11 @@ func TestCompileFilters(t *testing.T) {
 		{name: "append text", filters: []Filter{{Name: "append", Args: Args{" x"}}}, value: "a", want: "a x"},
 		{name: "append template", filters: []Filter{{Name: "append", Args: Args{"{{ if .Config.freeleech }} -tags:rar{{ else }}{{ end }}"}}}, value: "foo", want: "foo -tags:rar"},
 		{name: "in order", filters: []Filter{{Name: "append", Args: Args{"b"}}, {Name: "append", Args: Args{"c"}}}, value: "a", want: "abc"},
+		{name: "re_replace", filters: []Filter{{Name: "re_replace", Args: Args{`(^|\s)-`, " "}}}, value: "-foo bar -baz", want: " foo bar baz"},
+		{name: "re_replace with nothing", filters: []Filter{{Name: "re_replace", Args: Args{`(?i)^\[REQ(UEST(ED)?)?\]\s*`, ""}}}, value: "[Request] Movie", want: "Movie"},
+		{name: "re_replace with groups", filters: []Filter{{Name: "re_replace", Args: Args{`(\d+)x(\d+)`, "S$1E$2"}}}, value: "1x02", want: "S1E02"},
+		{name: "re_replace with a template", filters: []Filter{{Name: "re_replace", Args: Args{"^", "{{ .Config.sitelink }}"}}}, value: "t", want: "https://example.org/t"},
+		{name: "re_replace with a .NET block name", filters: []Filter{{Name: "re_replace", Args: Args{`\p{IsCyrillic}+`, "x"}}}, value: "abcабв", want: "abcx"},
 		{name: "prepend text", filters: []Filter{{Name: "prepend", Args: Args{"x "}}}, value: "a", want: "x a"},
 		{name: "replace", filters: []Filter{{Name: "replace", Args: Args{" & ", "_&_"}}}, value: "a & b", want: "a_&_b"},
 		{name: "replace every match", filters: []Filter{{Name: "replace", Args: Args{"-", "."}}}, value: "a-b-c", want: "a.b.c"},
@@ -92,6 +97,10 @@ func TestCompileFiltersRejects(t *testing.T) {
 		{name: "replace with three arguments", filters: []Filter{{Name: "replace", Args: Args{"a", "b", "c"}}}, want: []string{"[0] replace: needs 2 arguments, got 3"}},
 		{name: "replace with an empty first argument", filters: []Filter{{Name: "replace", Args: Args{"", "b"}}}, want: []string{"[0] replace: first argument is empty"}},
 		{name: "replace with a bad template", filters: []Filter{{Name: "replace", Args: Args{"a", "{{ .Nope }}"}}}, want: []string{"[0] replace: ", ".Nope"}},
+		{name: "re_replace with one argument", filters: []Filter{{Name: "re_replace", Args: Args{"a"}}}, want: []string{"[0] re_replace: needs 2 arguments, got 1"}},
+		{name: "re_replace with three arguments", filters: []Filter{{Name: "re_replace", Args: Args{"a", "b", "c"}}}, want: []string{"[0] re_replace: needs 2 arguments, got 3"}},
+		{name: "re_replace with a bad regex", filters: []Filter{{Name: "re_replace", Args: Args{"(", "b"}}}, want: []string{"[0] re_replace: regex"}},
+		{name: "re_replace with a bad template", filters: []Filter{{Name: "re_replace", Args: Args{"a", "{{ .Nope }}"}}}, want: []string{"[0] re_replace: ", ".Nope"}},
 		{name: "append with a bad template", filters: []Filter{{Name: "append", Args: Args{"{{ .Nope }}"}}}, want: []string{"[0] append: ", ".Nope"}},
 		{name: "every error", filters: []Filter{{Name: "append"}, {Name: "append", Args: Args{"ok"}}, {Name: "append"}}, want: []string{"[0] append", "[2] append"}},
 	}
@@ -114,21 +123,34 @@ func TestCompileFiltersRejects(t *testing.T) {
 func TestFilterErrorHidesValues(t *testing.T) {
 	t.Parallel()
 	secret := strings.Repeat("a", 40) + "!"
-	chain, err := compileFilters([]Filter{{Name: "append", Args: Args{`{{ re_replace .Config.password "(a+)+$" "x" }}`}}}, testScope())
-	if err != nil {
-		t.Fatalf("compileFilters() error = %v", err)
+	tests := []struct {
+		name   string
+		filter Filter
+		want   string
+	}{
+		{name: "regex time-out in a template", filter: Filter{Name: "append", Args: Args{`{{ re_replace .Config.password "(a+)+$" "x" }}`}}, want: "filter [0] append"},
+		{name: "regex time-out", filter: Filter{Name: "re_replace", Args: Args{"(a+)+$", "x"}}, want: "filter [0] re_replace"},
 	}
-	v := testValues()
-	v["Config"].(map[string]any)["password"] = secret
-	_, err = chain.run(secret, v)
-	if !errors.Is(err, errRegexTimeout) {
-		t.Fatalf("run() error = %v, want %v", err, errRegexTimeout)
-	}
-	if !strings.Contains(err.Error(), "filter [0] append") {
-		t.Errorf("run() error = %v, want it to name the filter", err)
-	}
-	if strings.Contains(err.Error(), secret) {
-		t.Errorf("run() error = %v, contains the value", err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			chain, err := compileFilters([]Filter{tt.filter}, testScope())
+			if err != nil {
+				t.Fatalf("compileFilters() error = %v", err)
+			}
+			v := testValues()
+			v["Config"].(map[string]any)["password"] = secret
+			_, err = chain.run(secret, v)
+			if !errors.Is(err, errRegexTimeout) {
+				t.Fatalf("run() error = %v, want %v", err, errRegexTimeout)
+			}
+			if !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("run() error = %v, want it to mention %q", err, tt.want)
+			}
+			if strings.Contains(err.Error(), secret) {
+				t.Errorf("run() error = %v, contains the value", err)
+			}
+		})
 	}
 }
 
