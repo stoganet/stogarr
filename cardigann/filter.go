@@ -70,160 +70,17 @@ func compileFilters(path string, filters []Filter, s scope) (filterChain, error)
 func compileFilter(f Filter, s scope) (filterStep, error) {
 	switch f.Name {
 	case "append", "prepend":
-		if err := wantArgs(f, 1); err != nil {
-			return nil, err
-		}
-		t, err := parseTemplate(f.Args[0], s, false)
-		if err != nil {
-			return nil, err
-		}
-		before := f.Name == "prepend"
-		return func(value string, v map[string]any) (string, error) {
-			text, err := t.execute(v)
-			if err != nil {
-				return "", err
-			}
-			if len(value)+len(text) > maxFilterValue {
-				return "", errFilterTooLarge
-			}
-			if before {
-				return text + value, nil
-			}
-			return value + text, nil
-		}, nil
+		return appendFilter(f, s)
 	case "replace":
-		if err := wantArgs(f, 2); err != nil {
-			return nil, err
-		}
-		from := f.Args[0]
-		// Jackett's .NET Replace fails on every value when from is empty, and Go's would put
-		// the replacement between every character, so neither is worth loading.
-		if from == "" {
-			return nil, errors.New("first argument is empty")
-		}
-		to, err := parseTemplate(f.Args[1], s, false)
-		if err != nil {
-			return nil, err
-		}
-		return func(value string, v map[string]any) (string, error) {
-			text, err := to.execute(v)
-			if err != nil {
-				return "", err
-			}
-			// ReplaceAll allocates its whole result first, so refuse before it does.
-			n := strings.Count(value, from)
-			if len(value)+n*(len(text)-len(from)) > maxFilterValue {
-				return "", errFilterTooLarge
-			}
-			return strings.ReplaceAll(value, from, text), nil
-		}, nil
+		return replaceFilter(f, s)
 	case "re_replace":
-		if err := wantArgs(f, 2); err != nil {
-			return nil, err
-		}
-		re, err := compileRegex(f.Args[0])
-		if err != nil {
-			return nil, err
-		}
-		repl, err := parseTemplate(f.Args[1], s, false)
-		if err != nil {
-			return nil, err
-		}
-		// Unlike replace, the result isn't limited before it is built, because a replacement can
-		// insert groups of any length. Only a bad definition makes it multiply the value.
-		return func(value string, v map[string]any) (string, error) {
-			text, err := repl.execute(v)
-			if err != nil {
-				return "", err
-			}
-			out, err := re.Replace(value, text, -1, -1)
-			switch {
-			case errors.Is(err, regexp2.ErrMatchTimeout):
-				return "", errRegexTimeout
-			case err != nil:
-				// Not wrapped, because the replacement may hold a value.
-				return "", errors.New("bad replacement")
-			}
-			return out, nil
-		}, nil
+		return reReplaceFilter(f, s)
 	case "regexp":
-		if err := wantArgs(f, 1); err != nil {
-			return nil, err
-		}
-		re, err := compileRegex(f.Args[0])
-		if err != nil {
-			return nil, err
-		}
-		// Jackett takes group 1 and gets empty text for every value when there is none.
-		if !slices.Contains(re.GetGroupNumbers(), 1) {
-			return nil, errors.New("regex has no group 1")
-		}
-		return func(value string, _ map[string]any) (string, error) {
-			m, err := re.FindStringMatch(value)
-			switch {
-			case errors.Is(err, regexp2.ErrMatchTimeout):
-				return "", errRegexTimeout
-			case err != nil:
-				return "", fmt.Errorf("regex failed: %w", err)
-			case m == nil:
-				return "", nil
-			}
-			g := m.GroupByNumber(1)
-			if g == nil {
-				return "", nil
-			}
-			return g.String(), nil
-		}, nil
+		return regexpFilter(f)
 	case "validate":
-		if err := wantArgs(f, 1); err != nil {
-			return nil, err
-		}
-		var allowed []string
-		seen := map[string]bool{}
-		for _, w := range validateWords(f.Args[0]) {
-			if !seen[w] {
-				seen[w] = true
-				allowed = append(allowed, w)
-			}
-		}
-		return func(value string, _ map[string]any) (string, error) {
-			in := map[string]bool{}
-			for _, w := range validateWords(value) {
-				in[w] = true
-			}
-			var kept []string
-			for _, w := range allowed {
-				if in[w] {
-					kept = append(kept, w)
-				}
-			}
-			return strings.Join(kept, ","), nil
-		}, nil
+		return validateFilter(f)
 	case "querystring":
-		if err := wantArgs(f, 1); err != nil {
-			return nil, err
-		}
-		name := f.Args[0]
-		// The errors never quote the link, because a link can hold a passkey.
-		return func(value string, _ map[string]any) (string, error) {
-			_, query, ok := strings.Cut(value, "?")
-			if !ok {
-				return "", errors.New("link has no query")
-			}
-			query, _, _ = strings.Cut(query, "#")
-			for pair := range strings.SplitSeq(query, "&") {
-				k, v, hasValue := strings.Cut(pair, "=")
-				// Jackett trims and decodes only a name that has a value.
-				if hasValue {
-					k = queryUnescape(strings.TrimLeftFunc(k, unicode.IsSpace))
-				}
-				// Jackett matches parameter names in any case and takes the first.
-				if strings.EqualFold(k, name) {
-					return queryUnescape(v), nil
-				}
-			}
-			return "", fmt.Errorf("parameter %q not found", name)
-		}, nil
+		return querystringFilter(f)
 	}
 	return nil, nil
 }
@@ -239,11 +96,184 @@ func wantArgs(f Filter, n int) error {
 	return nil
 }
 
+// appendFilter adds its argument after the value, or before it for prepend.
+func appendFilter(f Filter, s scope) (filterStep, error) {
+	if err := wantArgs(f, 1); err != nil {
+		return nil, err
+	}
+	t, err := parseTemplate(f.Args[0], s, false)
+	if err != nil {
+		return nil, err
+	}
+	before := f.Name == "prepend"
+	return func(value string, v map[string]any) (string, error) {
+		text, err := t.execute(v)
+		if err != nil {
+			return "", err
+		}
+		if len(value)+len(text) > maxFilterValue {
+			return "", errFilterTooLarge
+		}
+		if before {
+			return text + value, nil
+		}
+		return value + text, nil
+	}, nil
+}
+
+// replaceFilter replaces every copy of its first argument with its second.
+func replaceFilter(f Filter, s scope) (filterStep, error) {
+	if err := wantArgs(f, 2); err != nil {
+		return nil, err
+	}
+	from := f.Args[0]
+	// Jackett's .NET Replace fails on every value when from is empty, and Go's would put
+	// the replacement between every character, so neither is worth loading.
+	if from == "" {
+		return nil, errors.New("first argument is empty")
+	}
+	to, err := parseTemplate(f.Args[1], s, false)
+	if err != nil {
+		return nil, err
+	}
+	return func(value string, v map[string]any) (string, error) {
+		text, err := to.execute(v)
+		if err != nil {
+			return "", err
+		}
+		// ReplaceAll allocates its whole result first, so refuse before it does.
+		n := strings.Count(value, from)
+		if len(value)+n*(len(text)-len(from)) > maxFilterValue {
+			return "", errFilterTooLarge
+		}
+		return strings.ReplaceAll(value, from, text), nil
+	}, nil
+}
+
+// reReplaceFilter replaces every match of a regex, with .NET replacement syntax.
+func reReplaceFilter(f Filter, s scope) (filterStep, error) {
+	if err := wantArgs(f, 2); err != nil {
+		return nil, err
+	}
+	re, err := compileRegex(f.Args[0])
+	if err != nil {
+		return nil, err
+	}
+	repl, err := parseTemplate(f.Args[1], s, false)
+	if err != nil {
+		return nil, err
+	}
+	// Unlike replace, the result isn't limited before it is built, because a replacement can
+	// insert groups of any length. Only a bad definition makes it multiply the value.
+	return func(value string, v map[string]any) (string, error) {
+		text, err := repl.execute(v)
+		if err != nil {
+			return "", err
+		}
+		out, err := re.Replace(value, text, -1, -1)
+		switch {
+		case errors.Is(err, regexp2.ErrMatchTimeout):
+			return "", errRegexTimeout
+		case err != nil:
+			// Not wrapped, because the replacement may hold a value.
+			return "", errors.New("bad replacement")
+		}
+		return out, nil
+	}, nil
+}
+
+// regexpFilter keeps group 1 of a regex's first match, or empty text without a match.
+func regexpFilter(f Filter) (filterStep, error) {
+	if err := wantArgs(f, 1); err != nil {
+		return nil, err
+	}
+	re, err := compileRegex(f.Args[0])
+	if err != nil {
+		return nil, err
+	}
+	// Jackett takes group 1 and gets empty text for every value when there is none.
+	if !slices.Contains(re.GetGroupNumbers(), 1) {
+		return nil, errors.New("regex has no group 1")
+	}
+	return func(value string, _ map[string]any) (string, error) {
+		m, err := re.FindStringMatch(value)
+		switch {
+		case errors.Is(err, regexp2.ErrMatchTimeout):
+			return "", errRegexTimeout
+		case err != nil:
+			return "", fmt.Errorf("regex failed: %w", err)
+		case m == nil:
+			return "", nil
+		}
+		g := m.GroupByNumber(1)
+		if g == nil {
+			return "", nil
+		}
+		return g.String(), nil
+	}, nil
+}
+
+// validateFilter keeps the value's words that are in its list, in the list's order.
+func validateFilter(f Filter) (filterStep, error) {
+	if err := wantArgs(f, 1); err != nil {
+		return nil, err
+	}
+	var allowed []string
+	seen := map[string]bool{}
+	for _, w := range validateWords(f.Args[0]) {
+		if !seen[w] {
+			seen[w] = true
+			allowed = append(allowed, w)
+		}
+	}
+	return func(value string, _ map[string]any) (string, error) {
+		in := map[string]bool{}
+		for _, w := range validateWords(value) {
+			in[w] = true
+		}
+		var kept []string
+		for _, w := range allowed {
+			if in[w] {
+				kept = append(kept, w)
+			}
+		}
+		return strings.Join(kept, ","), nil
+	}, nil
+}
+
 // validateWords splits s into lowercase words on the characters Jackett's validate splits on.
 func validateWords(s string) []string {
 	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
 		return strings.ContainsRune(`, /)(.;[]"|:`, r)
 	})
+}
+
+// querystringFilter takes the first value of a query parameter from a link.
+func querystringFilter(f Filter) (filterStep, error) {
+	if err := wantArgs(f, 1); err != nil {
+		return nil, err
+	}
+	name := f.Args[0]
+	// The errors never quote the link, because a link can hold a passkey.
+	return func(value string, _ map[string]any) (string, error) {
+		_, query, ok := strings.Cut(value, "?")
+		if !ok {
+			return "", errors.New("link has no query")
+		}
+		query, _, _ = strings.Cut(query, "#")
+		for pair := range strings.SplitSeq(query, "&") {
+			k, v, hasValue := strings.Cut(pair, "=")
+			// Jackett trims and decodes only a name that has a value.
+			if hasValue {
+				k = queryUnescape(strings.TrimLeftFunc(k, unicode.IsSpace))
+			}
+			// Jackett matches parameter names in any case and takes the first.
+			if strings.EqualFold(k, name) {
+				return queryUnescape(v), nil
+			}
+		}
+		return "", fmt.Errorf("parameter %q not found", name)
+	}, nil
 }
 
 // queryUnescape decodes a query name or value as Jackett does: '+' becomes a space, and %XX
