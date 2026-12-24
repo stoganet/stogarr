@@ -57,6 +57,11 @@ func TestCompileFilters(t *testing.T) {
 		{name: "re_replace with groups", filters: []Filter{{Name: "re_replace", Args: Args{`(\d+)x(\d+)`, "S$1E$2"}}}, value: "1x02", want: "S1E02"},
 		{name: "re_replace with a template", filters: []Filter{{Name: "re_replace", Args: Args{"^", "{{ .Config.sitelink }}"}}}, value: "t", want: "https://example.org/t"},
 		{name: "re_replace with a .NET block name", filters: []Filter{{Name: "re_replace", Args: Args{`\p{IsCyrillic}+`, "x"}}}, value: "abcабв", want: "abcx"},
+		{name: "regexp", filters: []Filter{{Name: "regexp", Args: Args{"Uploaded (.+?) by"}}}, value: "Uploaded 2 days ago by bob", want: "2 days ago"},
+		{name: "regexp first match", filters: []Filter{{Name: "regexp", Args: Args{`([A-F|a-f|0-9]{40})`}}}, value: "magnet:?xt=urn:btih:" + strings.Repeat("ab", 20) + "&x=" + strings.Repeat("cd", 20), want: strings.Repeat("ab", 20)},
+		{name: "regexp without a match", filters: []Filter{{Name: "regexp", Args: Args{`(\d+)`}}}, value: "none", want: ""},
+		{name: "regexp group not taking part", filters: []Filter{{Name: "regexp", Args: Args{"(a)?b"}}}, value: "b", want: ""},
+		{name: "regexp with a .NET block name", filters: []Filter{{Name: "regexp", Args: Args{`(\p{IsCyrillic}+)`}}}, value: "abcабв", want: "абв"},
 		{name: "prepend text", filters: []Filter{{Name: "prepend", Args: Args{"x "}}}, value: "a", want: "x a"},
 		{name: "replace", filters: []Filter{{Name: "replace", Args: Args{" & ", "_&_"}}}, value: "a & b", want: "a_&_b"},
 		{name: "replace every match", filters: []Filter{{Name: "replace", Args: Args{"-", "."}}}, value: "a-b-c", want: "a.b.c"},
@@ -101,6 +106,11 @@ func TestCompileFiltersRejects(t *testing.T) {
 		{name: "re_replace with three arguments", filters: []Filter{{Name: "re_replace", Args: Args{"a", "b", "c"}}}, want: []string{"[0] re_replace: needs 2 arguments, got 3"}},
 		{name: "re_replace with a bad regex", filters: []Filter{{Name: "re_replace", Args: Args{"(", "b"}}}, want: []string{"[0] re_replace: regex"}},
 		{name: "re_replace with a bad template", filters: []Filter{{Name: "re_replace", Args: Args{"a", "{{ .Nope }}"}}}, want: []string{"[0] re_replace: ", ".Nope"}},
+		{name: "regexp without argument", filters: []Filter{{Name: "regexp"}}, want: []string{"[0] regexp: needs 1 argument, got 0"}},
+		{name: "regexp with two arguments", filters: []Filter{{Name: "regexp", Args: Args{"(a)", "b"}}}, want: []string{"[0] regexp: needs 1 argument, got 2"}},
+		{name: "regexp with a bad regex", filters: []Filter{{Name: "regexp", Args: Args{"("}}}, want: []string{"[0] regexp: regex"}},
+		{name: "regexp without group 1", filters: []Filter{{Name: "regexp", Args: Args{"a+"}}}, want: []string{"[0] regexp: regex has no group 1"}},
+		{name: "regexp with only group 5", filters: []Filter{{Name: "regexp", Args: Args{"(?<5>a)"}}}, want: []string{"[0] regexp: regex has no group 1"}},
 		{name: "append with a bad template", filters: []Filter{{Name: "append", Args: Args{"{{ .Nope }}"}}}, want: []string{"[0] append: ", ".Nope"}},
 		{name: "every error", filters: []Filter{{Name: "append"}, {Name: "append", Args: Args{"ok"}}, {Name: "append"}}, want: []string{"[0] append", "[2] append"}},
 	}
@@ -130,6 +140,7 @@ func TestFilterErrorHidesValues(t *testing.T) {
 	}{
 		{name: "regex time-out in a template", filter: Filter{Name: "append", Args: Args{`{{ re_replace .Config.password "(a+)+$" "x" }}`}}, want: "filter [0] append"},
 		{name: "regex time-out", filter: Filter{Name: "re_replace", Args: Args{"(a+)+$", "x"}}, want: "filter [0] re_replace"},
+		{name: "regexp time-out", filter: Filter{Name: "regexp", Args: Args{"(a+)+$"}}, want: "filter [0] regexp"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

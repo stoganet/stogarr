@@ -3,6 +3,7 @@ package cardigann
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/dlclark/regexp2/v2"
@@ -141,6 +142,34 @@ func compileFilter(f Filter, s scope) (filterStep, error) {
 				return "", errors.New("bad replacement")
 			}
 			return out, nil
+		}, nil
+	case "regexp":
+		if err := wantArgs(f, 1); err != nil {
+			return nil, err
+		}
+		re, err := compileRegex(f.Args[0])
+		if err != nil {
+			return nil, err
+		}
+		// Jackett takes group 1 and gets empty text for every value when there is none.
+		if !slices.Contains(re.GetGroupNumbers(), 1) {
+			return nil, errors.New("regex has no group 1")
+		}
+		return func(value string, _ map[string]any) (string, error) {
+			m, err := re.FindStringMatch(value)
+			switch {
+			case errors.Is(err, regexp2.ErrMatchTimeout):
+				return "", errRegexTimeout
+			case err != nil:
+				return "", errors.New("regex failed")
+			case m == nil:
+				return "", nil
+			}
+			g := m.GroupByNumber(1)
+			if g == nil {
+				return "", nil
+			}
+			return g.String(), nil
 		}, nil
 	}
 	return nil, nil
