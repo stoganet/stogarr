@@ -1,12 +1,13 @@
 package cardigann
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/dlclark/regexp2/v2"
 )
@@ -32,9 +33,6 @@ func (c filterChain) run(value string, v map[string]any) (string, error) {
 		if value, err = step(value, v); err != nil {
 			return "", err
 		}
-		if len(value) > maxFilterValue {
-			return "", errFilterTooLarge
-		}
 	}
 	return value, nil
 }
@@ -56,6 +54,9 @@ func compileFilters(path string, filters []Filter, s scope) (filterChain, error)
 		}
 		chain = append(chain, func(value string, v map[string]any) (string, error) {
 			out, err := step(value, v)
+			if err == nil && len(out) > maxFilterValue {
+				err = errFilterTooLarge
+			}
 			if err != nil {
 				return "", fmt.Errorf("filter %s[%d] %s: %w", path, i, f.Name, err)
 			}
@@ -163,7 +164,7 @@ func compileFilter(f Filter, s scope) (filterStep, error) {
 			case errors.Is(err, regexp2.ErrMatchTimeout):
 				return "", errRegexTimeout
 			case err != nil:
-				return "", errors.New("regex failed")
+				return "", fmt.Errorf("regex failed: %w", err)
 			case m == nil:
 				return "", nil
 			}
@@ -212,12 +213,12 @@ func compileFilter(f Filter, s scope) (filterStep, error) {
 			query, _, _ = strings.Cut(query, "#")
 			for pair := range strings.SplitSeq(query, "&") {
 				k, v, hasValue := strings.Cut(pair, "=")
-				// Jackett skips spaces before a name that has a value.
+				// Jackett trims and decodes only a name that has a value.
 				if hasValue {
-					k = strings.TrimLeftFunc(k, unicode.IsSpace)
+					k = queryUnescape(strings.TrimLeftFunc(k, unicode.IsSpace))
 				}
 				// Jackett matches parameter names in any case and takes the first.
-				if strings.EqualFold(queryUnescape(k), name) {
+				if strings.EqualFold(k, name) {
 					return queryUnescape(v), nil
 				}
 			}
@@ -245,10 +246,38 @@ func validateWords(s string) []string {
 	})
 }
 
-// queryUnescape decodes a query name or value, and keeps it as written when it has a bad escape.
+// queryUnescape decodes a query name or value as Jackett does: '+' becomes a space, and %XX
+// escapes are decoded where their bytes form valid UTF-8 and kept as written elsewhere.
 func queryUnescape(s string) string {
-	if u, err := url.QueryUnescape(s); err == nil {
-		return u
+	s = strings.ReplaceAll(s, "+", " ")
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		// Collect a run of escapes, because one character can take several of them.
+		j := i
+		var raw []byte
+		for j+3 <= len(s) && s[j] == '%' {
+			c, err := hex.DecodeString(s[j+1 : j+3])
+			if err != nil {
+				break
+			}
+			raw = append(raw, c[0])
+			j += 3
+		}
+		if j == i {
+			b.WriteByte(s[i])
+			i++
+			continue
+		}
+		for k := 0; k < len(raw); {
+			r, n := utf8.DecodeRune(raw[k:])
+			if r == utf8.RuneError && n == 1 {
+				b.WriteString(s[i+3*k : i+3*k+3])
+			} else {
+				b.Write(raw[k : k+n])
+			}
+			k += n
+		}
+		i = j
 	}
-	return s
+	return b.String()
 }

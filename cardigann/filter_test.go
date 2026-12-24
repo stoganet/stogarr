@@ -2,8 +2,10 @@ package cardigann
 
 import (
 	"errors"
+	"net/url"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // testPath is where test filters sit in a definition.
@@ -16,7 +18,6 @@ func TestFilterChainRun(t *testing.T) {
 		return func(value string, _ map[string]any) (string, error) { return value + s, nil }
 	}
 	fail := func(string, map[string]any) (string, error) { return "", errStep }
-	grow := func(string, map[string]any) (string, error) { return strings.Repeat("x", maxFilterValue+1), nil }
 	tests := []struct {
 		name    string
 		chain   filterChain
@@ -26,8 +27,6 @@ func TestFilterChainRun(t *testing.T) {
 		{name: "no filters", chain: nil, want: "a"},
 		{name: "in order", chain: filterChain{add("b"), add("c")}, want: "abc"},
 		{name: "stops at the first error", chain: filterChain{add("b"), fail, add("c")}, wantErr: errStep},
-		{name: "result at the size limit", chain: filterChain{func(string, map[string]any) (string, error) { return strings.Repeat("x", maxFilterValue), nil }}, want: strings.Repeat("x", maxFilterValue)},
-		{name: "result over the size limit", chain: filterChain{grow, add("c")}, wantErr: errFilterTooLarge},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -80,6 +79,11 @@ func TestCompileFilters(t *testing.T) {
 		{name: "querystring stops at #", filters: []Filter{{Name: "querystring", Args: Args{"cat"}}}, value: "?cat=5#cat=6", want: "5"},
 		{name: "querystring pair without =", filters: []Filter{{Name: "querystring", Args: Args{"flag"}}}, value: "?flag&cat=5", want: ""},
 		{name: "querystring skips spaces before a name", filters: []Filter{{Name: "querystring", Args: Args{"cat"}}}, value: "?a=1& \tcat=5", want: "5"},
+		{name: "querystring keeps a Latin-1 escape", filters: []Filter{{Name: "querystring", Args: Args{"name"}}}, value: "?name=Fil%E9+2.torrent", want: "Fil%E9 2.torrent"},
+		{name: "querystring decodes UTF-8", filters: []Filter{{Name: "querystring", Args: Args{"name"}}}, value: "?name=Fil%C3%A9", want: "Filé"},
+		{name: "querystring decodes around a Latin-1 escape", filters: []Filter{{Name: "querystring", Args: Args{"name"}}}, value: "?name=a%20b%E9c", want: "a b%E9c"},
+		{name: "querystring decodes around a bad escape", filters: []Filter{{Name: "querystring", Args: Args{"name"}}}, value: "?name=a%zz%20b", want: "a%zz b"},
+		{name: "querystring decodes a replacement character", filters: []Filter{{Name: "querystring", Args: Args{"name"}}}, value: "?name=%EF%BF%BD", want: "\uFFFD"},
 		{name: "querystring with brackets", filters: []Filter{{Name: "querystring", Args: Args{"categories[]"}}}, value: "?categories%5B%5D=7", want: "7"},
 		{name: "prepend text", filters: []Filter{{Name: "prepend", Args: Args{"x "}}}, value: "a", want: "x a"},
 		{name: "replace", filters: []Filter{{Name: "replace", Args: Args{" & ", "_&_"}}}, value: "a & b", want: "a_&_b"},
@@ -198,6 +202,7 @@ func TestFilterRunErrors(t *testing.T) {
 		want   string
 	}{
 		{name: "querystring without a query", filter: Filter{Name: "querystring", Args: Args{"cat"}}, value: "download.php/" + secret, want: "filter " + testPath + "[0] querystring: link has no query"},
+		{name: "querystring keeps a name without value as written", filter: Filter{Name: "querystring", Args: Args{"a b"}}, value: "?a+b&x=" + secret, want: `filter ` + testPath + `[0] querystring: parameter "a b" not found`},
 		{name: "querystring without the parameter", filter: Filter{Name: "querystring", Args: Args{"cat"}}, value: "download.php?passkey=" + secret + "#cat=5", want: "filter " + testPath + `[0] querystring: parameter "cat" not found`},
 	}
 	for _, tt := range tests {
@@ -216,6 +221,36 @@ func TestFilterRunErrors(t *testing.T) {
 			}
 			if strings.Contains(err.Error(), secret) {
 				t.Errorf("run() error = %v, contains the value", err)
+			}
+		})
+	}
+}
+
+func TestFilterSizeLimitNamesTheFilter(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		filter  Filter
+		value   string
+		wantErr error
+	}{
+		{name: "re_replace up to the limit", filter: Filter{Name: "re_replace", Args: Args{"a", "aa"}}, value: strings.Repeat("a", maxFilterValue/2)},
+		{name: "re_replace one byte over the limit", filter: Filter{Name: "re_replace", Args: Args{"a", "aa"}}, value: strings.Repeat("a", maxFilterValue/2) + "b", wantErr: errFilterTooLarge},
+		{name: "append over the limit", filter: Filter{Name: "append", Args: Args{"x"}}, value: strings.Repeat("a", maxFilterValue), wantErr: errFilterTooLarge},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			chain, err := compileFilters(testPath, []Filter{tt.filter}, testScope())
+			if err != nil {
+				t.Fatalf("compileFilters() error = %v", err)
+			}
+			_, err = chain.run(tt.value, testValues())
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("run() error = %v, want %v", err, tt.wantErr)
+			}
+			if want := "filter " + testPath + "[0] " + tt.filter.Name; err != nil && !strings.Contains(err.Error(), want) {
+				t.Errorf("run() error = %v, want it to mention %q", err, want)
 			}
 		})
 	}
@@ -249,4 +284,25 @@ func TestFilterSizeLimit(t *testing.T) {
 			}
 		})
 	}
+}
+
+// FuzzQueryUnescape checks queryUnescape against url.QueryUnescape wherever that gives valid UTF-8.
+func FuzzQueryUnescape(f *testing.F) {
+	for _, s := range []string{"Fil%E9+2.torrent", "Fil%C3%A9", "a%20b%E9c", "a%zz%20b", "%EF%BF%BD", "%", "%4", "%C3", "+%2B+"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		got := queryUnescape(s)
+		// Jackett reads links as .NET text, which is always valid, so other input has no reference.
+		if !utf8.ValidString(s) {
+			return
+		}
+		want, err := url.QueryUnescape(s)
+		if err != nil || !utf8.ValidString(want) {
+			return
+		}
+		if got != want {
+			t.Errorf("queryUnescape(%q) = %q, want %q", s, got, want)
+		}
+	})
 }
