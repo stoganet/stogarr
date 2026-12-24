@@ -40,6 +40,9 @@ func TestFilterChainRun(t *testing.T) {
 	}
 }
 
+// genres is a genre list as definitions pass it to validate.
+const genres = "Action, Adventure, Animation, Biography, Comedy, Crime, Documentary, Drama, Family, Fantasy, Game-Show, History, Horror, Kids, Music, Musical, Mystery, News, Reality-TV, Romance, Sci-Fi, Science-Fiction, Sport, Soap, Talk-Show, Thriller, War, Western"
+
 func TestCompileFilters(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -62,6 +65,10 @@ func TestCompileFilters(t *testing.T) {
 		{name: "regexp without a match", filters: []Filter{{Name: "regexp", Args: Args{`(\d+)`}}}, value: "none", want: ""},
 		{name: "regexp group not taking part", filters: []Filter{{Name: "regexp", Args: Args{"(a)?b"}}}, value: "b", want: ""},
 		{name: "regexp with a .NET block name", filters: []Filter{{Name: "regexp", Args: Args{`(\p{IsCyrillic}+)`}}}, value: "abcабв", want: "абв"},
+		{name: "validate", filters: []Filter{{Name: "validate", Args: Args{genres}}}, value: "Sci-Fi, Drama / Cooking", want: "drama,sci-fi"},
+		{name: "validate every delimiter", filters: []Filter{{Name: "validate", Args: Args{"a, b, c, d, e, f, g, h, i, j, k, l, m"}}}, value: `a,b c/d)e(f.g;h[i]j"k|l:m`, want: "a,b,c,d,e,f,g,h,i,j,k,l,m"},
+		{name: "validate keeps each word once", filters: []Filter{{Name: "validate", Args: Args{"Drama, drama, Horror"}}}, value: "drama DRAMA horror", want: "drama,horror"},
+		{name: "validate without a known word", filters: []Filter{{Name: "validate", Args: Args{genres}}}, value: "Cooking", want: ""},
 		{name: "prepend text", filters: []Filter{{Name: "prepend", Args: Args{"x "}}}, value: "a", want: "x a"},
 		{name: "replace", filters: []Filter{{Name: "replace", Args: Args{" & ", "_&_"}}}, value: "a & b", want: "a_&_b"},
 		{name: "replace every match", filters: []Filter{{Name: "replace", Args: Args{"-", "."}}}, value: "a-b-c", want: "a.b.c"},
@@ -111,6 +118,8 @@ func TestCompileFiltersRejects(t *testing.T) {
 		{name: "regexp with a bad regex", filters: []Filter{{Name: "regexp", Args: Args{"("}}}, want: []string{"[0] regexp: regex"}},
 		{name: "regexp without group 1", filters: []Filter{{Name: "regexp", Args: Args{"a+"}}}, want: []string{"[0] regexp: regex has no group 1"}},
 		{name: "regexp with only group 5", filters: []Filter{{Name: "regexp", Args: Args{"(?<5>a)"}}}, want: []string{"[0] regexp: regex has no group 1"}},
+		{name: "validate without argument", filters: []Filter{{Name: "validate"}}, want: []string{"[0] validate: needs 1 argument, got 0"}},
+		{name: "validate with two arguments", filters: []Filter{{Name: "validate", Args: Args{"a", "b"}}}, want: []string{"[0] validate: needs 1 argument, got 2"}},
 		{name: "append with a bad template", filters: []Filter{{Name: "append", Args: Args{"{{ .Nope }}"}}}, want: []string{"[0] append: ", ".Nope"}},
 		{name: "every error", filters: []Filter{{Name: "append"}, {Name: "append", Args: Args{"ok"}}, {Name: "append"}}, want: []string{"[0] append", "[2] append"}},
 	}

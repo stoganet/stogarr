@@ -171,6 +171,31 @@ func compileFilter(f Filter, s scope) (filterStep, error) {
 			}
 			return g.String(), nil
 		}, nil
+	case "validate":
+		if err := wantArgs(f, 1); err != nil {
+			return nil, err
+		}
+		var allowed []string
+		seen := map[string]bool{}
+		for _, w := range validateWords(f.Args[0]) {
+			if !seen[w] {
+				seen[w] = true
+				allowed = append(allowed, w)
+			}
+		}
+		return func(value string, _ map[string]any) (string, error) {
+			in := map[string]bool{}
+			for _, w := range validateWords(value) {
+				in[w] = true
+			}
+			var kept []string
+			for _, w := range allowed {
+				if in[w] {
+					kept = append(kept, w)
+				}
+			}
+			return strings.Join(kept, ","), nil
+		}, nil
 	}
 	return nil, nil
 }
@@ -184,4 +209,11 @@ func wantArgs(f Filter, n int) error {
 		return fmt.Errorf("needs %d %s, got %d", n, word, len(f.Args))
 	}
 	return nil
+}
+
+// validateWords splits s into lowercase words on the characters Jackett's validate splits on.
+func validateWords(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+		return strings.ContainsRune(`, /)(.;[]"|:`, r)
+	})
 }
