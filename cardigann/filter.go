@@ -39,15 +39,15 @@ func (c filterChain) run(value string, v map[string]any) (string, error) {
 	return value, nil
 }
 
-// compileFilters prepares a definition's filter list, checked against scope s.
-// It reports every broken filter, each named by its place in the list.
-func compileFilters(filters []Filter, s scope) (filterChain, error) {
+// compileFilters prepares the filter list at path in a definition, checked against scope s.
+// It reports every broken filter, each named by its path and place in the list.
+func compileFilters(path string, filters []Filter, s scope) (filterChain, error) {
 	var chain filterChain
 	var errs []error
 	for i, f := range filters {
 		step, err := compileFilter(f, s)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("[%d] %s: %w", i, f.Name, err))
+			errs = append(errs, fmt.Errorf("%s[%d] %s: %w", path, i, f.Name, err))
 			continue
 		}
 		// A filter that isn't built yet has no step and is skipped.
@@ -57,7 +57,7 @@ func compileFilters(filters []Filter, s scope) (filterChain, error) {
 		chain = append(chain, func(value string, v map[string]any) (string, error) {
 			out, err := step(value, v)
 			if err != nil {
-				return "", fmt.Errorf("filter [%d] %s: %w", i, f.Name, err)
+				return "", fmt.Errorf("filter %s[%d] %s: %w", path, i, f.Name, err)
 			}
 			return out, nil
 		})

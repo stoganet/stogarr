@@ -144,18 +144,9 @@ func (c *templateChecks) fieldSelector(path string, sel *FieldSelector, s scope)
 	c.filters(path+".filters", sel.Filters, s)
 }
 
-// filters checks the filter arguments Jackett fills in as templates.
+// filters checks a definition's filters, including the arguments Jackett fills in as templates.
 func (c *templateChecks) filters(path string, filters []Filter, s scope) {
-	for i, f := range filters {
-		arg := -1
-		switch f.Name {
-		case "re_replace", "replace":
-			arg = 1
-		case "prepend", "append":
-			arg = 0
-		}
-		if arg >= 0 && arg < len(f.Args) {
-			c.text(fmt.Sprintf("%s[%d].args[%d]", path, i, arg), f.Args[arg], s, false)
-		}
+	if _, err := compileFilters(path, filters, s); err != nil {
+		c.errs = append(c.errs, err)
 	}
 }

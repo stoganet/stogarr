@@ -6,6 +6,9 @@ import (
 	"testing"
 )
 
+// testPath is where test filters sit in a definition.
+const testPath = "search.fields.title.filters"
+
 func TestFilterChainRun(t *testing.T) {
 	t.Parallel()
 	errStep := errors.New("step failed")
@@ -89,7 +92,7 @@ func TestCompileFilters(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			chain, err := compileFilters(tt.filters, testScope())
+			chain, err := compileFilters(testPath, tt.filters, testScope())
 			if err != nil {
 				t.Fatalf("compileFilters() error = %v", err)
 			}
@@ -111,33 +114,33 @@ func TestCompileFiltersRejects(t *testing.T) {
 		filters []Filter
 		want    []string
 	}{
-		{name: "append without argument", filters: []Filter{{Name: "append"}}, want: []string{"[0] append: needs 1 argument, got 0"}},
-		{name: "append with two arguments", filters: []Filter{{Name: "append", Args: Args{"a", "b"}}}, want: []string{"[0] append: needs 1 argument, got 2"}},
-		{name: "prepend with two arguments", filters: []Filter{{Name: "prepend", Args: Args{"a", "b"}}}, want: []string{"[0] prepend: needs 1 argument, got 2"}},
-		{name: "replace with one argument", filters: []Filter{{Name: "replace", Args: Args{"a"}}}, want: []string{"[0] replace: needs 2 arguments, got 1"}},
-		{name: "replace with three arguments", filters: []Filter{{Name: "replace", Args: Args{"a", "b", "c"}}}, want: []string{"[0] replace: needs 2 arguments, got 3"}},
-		{name: "replace with an empty first argument", filters: []Filter{{Name: "replace", Args: Args{"", "b"}}}, want: []string{"[0] replace: first argument is empty"}},
-		{name: "replace with a bad template", filters: []Filter{{Name: "replace", Args: Args{"a", "{{ .Nope }}"}}}, want: []string{"[0] replace: ", ".Nope"}},
-		{name: "re_replace with one argument", filters: []Filter{{Name: "re_replace", Args: Args{"a"}}}, want: []string{"[0] re_replace: needs 2 arguments, got 1"}},
-		{name: "re_replace with three arguments", filters: []Filter{{Name: "re_replace", Args: Args{"a", "b", "c"}}}, want: []string{"[0] re_replace: needs 2 arguments, got 3"}},
-		{name: "re_replace with a bad regex", filters: []Filter{{Name: "re_replace", Args: Args{"(", "b"}}}, want: []string{"[0] re_replace: regex"}},
-		{name: "re_replace with a bad template", filters: []Filter{{Name: "re_replace", Args: Args{"a", "{{ .Nope }}"}}}, want: []string{"[0] re_replace: ", ".Nope"}},
-		{name: "regexp without argument", filters: []Filter{{Name: "regexp"}}, want: []string{"[0] regexp: needs 1 argument, got 0"}},
-		{name: "regexp with two arguments", filters: []Filter{{Name: "regexp", Args: Args{"(a)", "b"}}}, want: []string{"[0] regexp: needs 1 argument, got 2"}},
-		{name: "regexp with a bad regex", filters: []Filter{{Name: "regexp", Args: Args{"("}}}, want: []string{"[0] regexp: regex"}},
-		{name: "regexp without group 1", filters: []Filter{{Name: "regexp", Args: Args{"a+"}}}, want: []string{"[0] regexp: regex has no group 1"}},
-		{name: "regexp with only group 5", filters: []Filter{{Name: "regexp", Args: Args{"(?<5>a)"}}}, want: []string{"[0] regexp: regex has no group 1"}},
-		{name: "validate without argument", filters: []Filter{{Name: "validate"}}, want: []string{"[0] validate: needs 1 argument, got 0"}},
-		{name: "validate with two arguments", filters: []Filter{{Name: "validate", Args: Args{"a", "b"}}}, want: []string{"[0] validate: needs 1 argument, got 2"}},
-		{name: "querystring without argument", filters: []Filter{{Name: "querystring"}}, want: []string{"[0] querystring: needs 1 argument, got 0"}},
-		{name: "querystring with two arguments", filters: []Filter{{Name: "querystring", Args: Args{"a", "b"}}}, want: []string{"[0] querystring: needs 1 argument, got 2"}},
-		{name: "append with a bad template", filters: []Filter{{Name: "append", Args: Args{"{{ .Nope }}"}}}, want: []string{"[0] append: ", ".Nope"}},
-		{name: "every error", filters: []Filter{{Name: "append"}, {Name: "append", Args: Args{"ok"}}, {Name: "append"}}, want: []string{"[0] append", "[2] append"}},
+		{name: "append without argument", filters: []Filter{{Name: "append"}}, want: []string{testPath + "[0] append: needs 1 argument, got 0"}},
+		{name: "append with two arguments", filters: []Filter{{Name: "append", Args: Args{"a", "b"}}}, want: []string{testPath + "[0] append: needs 1 argument, got 2"}},
+		{name: "prepend with two arguments", filters: []Filter{{Name: "prepend", Args: Args{"a", "b"}}}, want: []string{testPath + "[0] prepend: needs 1 argument, got 2"}},
+		{name: "replace with one argument", filters: []Filter{{Name: "replace", Args: Args{"a"}}}, want: []string{testPath + "[0] replace: needs 2 arguments, got 1"}},
+		{name: "replace with three arguments", filters: []Filter{{Name: "replace", Args: Args{"a", "b", "c"}}}, want: []string{testPath + "[0] replace: needs 2 arguments, got 3"}},
+		{name: "replace with an empty first argument", filters: []Filter{{Name: "replace", Args: Args{"", "b"}}}, want: []string{testPath + "[0] replace: first argument is empty"}},
+		{name: "replace with a bad template", filters: []Filter{{Name: "replace", Args: Args{"a", "{{ .Nope }}"}}}, want: []string{testPath + "[0] replace: ", ".Nope"}},
+		{name: "re_replace with one argument", filters: []Filter{{Name: "re_replace", Args: Args{"a"}}}, want: []string{testPath + "[0] re_replace: needs 2 arguments, got 1"}},
+		{name: "re_replace with three arguments", filters: []Filter{{Name: "re_replace", Args: Args{"a", "b", "c"}}}, want: []string{testPath + "[0] re_replace: needs 2 arguments, got 3"}},
+		{name: "re_replace with a bad regex", filters: []Filter{{Name: "re_replace", Args: Args{"(", "b"}}}, want: []string{testPath + "[0] re_replace: regex"}},
+		{name: "re_replace with a bad template", filters: []Filter{{Name: "re_replace", Args: Args{"a", "{{ .Nope }}"}}}, want: []string{testPath + "[0] re_replace: ", ".Nope"}},
+		{name: "regexp without argument", filters: []Filter{{Name: "regexp"}}, want: []string{testPath + "[0] regexp: needs 1 argument, got 0"}},
+		{name: "regexp with two arguments", filters: []Filter{{Name: "regexp", Args: Args{"(a)", "b"}}}, want: []string{testPath + "[0] regexp: needs 1 argument, got 2"}},
+		{name: "regexp with a bad regex", filters: []Filter{{Name: "regexp", Args: Args{"("}}}, want: []string{testPath + "[0] regexp: regex"}},
+		{name: "regexp without group 1", filters: []Filter{{Name: "regexp", Args: Args{"a+"}}}, want: []string{testPath + "[0] regexp: regex has no group 1"}},
+		{name: "regexp with only group 5", filters: []Filter{{Name: "regexp", Args: Args{"(?<5>a)"}}}, want: []string{testPath + "[0] regexp: regex has no group 1"}},
+		{name: "validate without argument", filters: []Filter{{Name: "validate"}}, want: []string{testPath + "[0] validate: needs 1 argument, got 0"}},
+		{name: "validate with two arguments", filters: []Filter{{Name: "validate", Args: Args{"a", "b"}}}, want: []string{testPath + "[0] validate: needs 1 argument, got 2"}},
+		{name: "querystring without argument", filters: []Filter{{Name: "querystring"}}, want: []string{testPath + "[0] querystring: needs 1 argument, got 0"}},
+		{name: "querystring with two arguments", filters: []Filter{{Name: "querystring", Args: Args{"a", "b"}}}, want: []string{testPath + "[0] querystring: needs 1 argument, got 2"}},
+		{name: "append with a bad template", filters: []Filter{{Name: "append", Args: Args{"{{ .Nope }}"}}}, want: []string{testPath + "[0] append: ", ".Nope"}},
+		{name: "every error", filters: []Filter{{Name: "append"}, {Name: "append", Args: Args{"ok"}}, {Name: "append"}}, want: []string{testPath + "[0] append", "\n" + testPath + "[2] append"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := compileFilters(tt.filters, testScope())
+			_, err := compileFilters(testPath, tt.filters, testScope())
 			if err == nil {
 				t.Fatal("compileFilters() error = nil")
 			}
@@ -158,14 +161,14 @@ func TestFilterErrorHidesValues(t *testing.T) {
 		filter Filter
 		want   string
 	}{
-		{name: "regex time-out in a template", filter: Filter{Name: "append", Args: Args{`{{ re_replace .Config.password "(a+)+$" "x" }}`}}, want: "filter [0] append"},
-		{name: "regex time-out", filter: Filter{Name: "re_replace", Args: Args{"(a+)+$", "x"}}, want: "filter [0] re_replace"},
-		{name: "regexp time-out", filter: Filter{Name: "regexp", Args: Args{"(a+)+$"}}, want: "filter [0] regexp"},
+		{name: "regex time-out in a template", filter: Filter{Name: "append", Args: Args{`{{ re_replace .Config.password "(a+)+$" "x" }}`}}, want: "filter " + testPath + "[0] append"},
+		{name: "regex time-out", filter: Filter{Name: "re_replace", Args: Args{"(a+)+$", "x"}}, want: "filter " + testPath + "[0] re_replace"},
+		{name: "regexp time-out", filter: Filter{Name: "regexp", Args: Args{"(a+)+$"}}, want: "filter " + testPath + "[0] regexp"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			chain, err := compileFilters([]Filter{tt.filter}, testScope())
+			chain, err := compileFilters(testPath, []Filter{tt.filter}, testScope())
 			if err != nil {
 				t.Fatalf("compileFilters() error = %v", err)
 			}
@@ -194,13 +197,13 @@ func TestFilterRunErrors(t *testing.T) {
 		value  string
 		want   string
 	}{
-		{name: "querystring without a query", filter: Filter{Name: "querystring", Args: Args{"cat"}}, value: "download.php/" + secret, want: "filter [0] querystring: link has no query"},
-		{name: "querystring without the parameter", filter: Filter{Name: "querystring", Args: Args{"cat"}}, value: "download.php?passkey=" + secret + "#cat=5", want: `filter [0] querystring: parameter "cat" not found`},
+		{name: "querystring without a query", filter: Filter{Name: "querystring", Args: Args{"cat"}}, value: "download.php/" + secret, want: "filter " + testPath + "[0] querystring: link has no query"},
+		{name: "querystring without the parameter", filter: Filter{Name: "querystring", Args: Args{"cat"}}, value: "download.php?passkey=" + secret + "#cat=5", want: "filter " + testPath + `[0] querystring: parameter "cat" not found`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			chain, err := compileFilters([]Filter{tt.filter}, testScope())
+			chain, err := compileFilters(testPath, []Filter{tt.filter}, testScope())
 			if err != nil {
 				t.Fatalf("compileFilters() error = %v", err)
 			}
