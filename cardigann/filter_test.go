@@ -18,6 +18,7 @@ func TestFilterChainRun(t *testing.T) {
 		return func(value string, _ map[string]any) (string, error) { return value + s, nil }
 	}
 	fail := func(string, map[string]any) (string, error) { return "", errStep }
+	never := func(string, map[string]any) (string, error) { panic("a step ran after an error") }
 	tests := []struct {
 		name    string
 		chain   filterChain
@@ -26,7 +27,7 @@ func TestFilterChainRun(t *testing.T) {
 	}{
 		{name: "no filters", chain: nil, want: "a"},
 		{name: "in order", chain: filterChain{add("b"), add("c")}, want: "abc"},
-		{name: "stops at the first error", chain: filterChain{add("b"), fail, add("c")}, wantErr: errStep},
+		{name: "stops at the first error", chain: filterChain{add("b"), fail, never}, wantErr: errStep},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
