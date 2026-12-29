@@ -82,6 +82,8 @@ func compileFilter(f Filter, s scope) (filterStep, error) {
 		return validateFilter(f)
 	case "querystring":
 		return querystringFilter(f)
+	case "dateparse", "timeparse":
+		return dateparseFilter(f)
 	}
 	return nil, nil
 }
