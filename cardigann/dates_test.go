@@ -26,6 +26,7 @@ func TestParseDotnetLayout(t *testing.T) {
 		{"HH:mm zzz", dateLayout{goLayout: "15:04 -07:00", hasZone: true}},
 		{"HH:mm·d-MMM-yy zzz", dateLayout{goLayout: "15:04·2-Jan-06 -07:00", hasYear: true, hasDate: true, hasZone: true}},
 		{"d MMMM yyyy г.", dateLayout{goLayout: "2 January 2006 г.", hasYear: true, hasDate: true}},
+		{"dddd dd MMM yyyy", dateLayout{goLayout: "Monday 02 Jan 2006", hasYear: true, hasDate: true}},
 		{"d MMM yyyy  HH:mm", dateLayout{goLayout: "2 Jan 2006 15:04", hasYear: true, hasDate: true}},
 	}
 	for _, tt := range tests {
@@ -52,12 +53,19 @@ func TestParseDotnetLayoutRejects(t *testing.T) {
 		{"empty", "", "layout is empty"},
 		{"unknown letter", "yyyy-MM-dd K", `unknown token "K"`},
 		{"wrong length", "yyy-MM-dd", `unknown token "yyy"`},
-		{"fraction", "HH:mm:ss.fff", `unknown token "fff"`},
+		{"fraction", "HH:mm fff", `unknown token "fff"`},
 		{"Go layout", "2006-01-02", `literal "2" can't be read`},
 		{"quoted text", "dd 'de' MMMM", `literal "'" can't be read`},
 		{"backslash", `dd\\MM`, `literal "\\" can't be read`},
 		{"percent", "%d", `literal "%" can't be read`},
-		{"underscore before d", "MM_d", `literal "_" before "d" can't be read`},
+		{"comma after seconds", "HH:mm:ss,d", `literal "," after seconds can't be read`},
+		{"period after seconds", "m:s.d", `literal "." after seconds can't be read`},
+		{"hour twice", "Hh", `"h" repeats the hour`},
+		{"day twice", "d dd", `"dd" repeats the day`},
+		{"month twice", "MM MMM", `"MMM" repeats the month`},
+		{"weekday twice", "ddd dddd", `"dddd" repeats the weekday`},
+		{"underscore before d", "MM_d", "layout can't be translated to Go"},
+		{"month and seconds together", "Msh", "layout can't be translated to Go"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -26,6 +27,11 @@ func parseDotnetLayout(layout string) (dateLayout, error) {
 	}
 	var l dateLayout
 	var b strings.Builder
+	// want is the example time written one part at a time, as the layout means it.
+	var want strings.Builder
+	example := time.Date(2009, 3, 7, 21, 4, 8, 0, time.FixedZone("", 5*3600+1800))
+	afterSeconds := false
+	seen := map[string]bool{}
 	for i := 0; i < len(layout); {
 		c := layout[i]
 		n := 1
@@ -39,11 +45,13 @@ func parseDotnetLayout(layout string) (dateLayout, error) {
 			if '0' <= r && r <= '9' || strings.ContainsRune(`'"\%`, r) {
 				return dateLayout{}, fmt.Errorf("literal %q can't be read", string(r))
 			}
-			// Go reads "_2" as a space-padded day.
-			if r == '_' && strings.HasPrefix(layout[i+size:], "d") && !strings.HasPrefix(layout[i+size:], "dd") {
-				return dateLayout{}, errors.New(`literal "_" before "d" can't be read`)
+			// Go reads a period or comma and digits after the seconds as a fraction.
+			if afterSeconds && (r == '.' || r == ',') {
+				return dateLayout{}, fmt.Errorf("literal %q after seconds can't be read", string(r))
 			}
+			afterSeconds = false
 			b.WriteString(layout[i : i+size])
+			want.WriteString(layout[i : i+size])
 			i += size
 			continue
 		}
@@ -51,23 +59,32 @@ func parseDotnetLayout(layout string) (dateLayout, error) {
 		if err != nil {
 			return dateLayout{}, err
 		}
-		switch c {
-		case 'y':
+		field := dateField(token)
+		// Go keeps the last value of a field it reads twice, where .NET checks they agree.
+		if seen[field] {
+			return dateLayout{}, fmt.Errorf("%q repeats the %s", token, field)
+		}
+		seen[field] = true
+		switch field {
+		case "year":
 			l.hasYear = true
 			l.hasDate = true
-		case 'M':
+		case "month", "day":
 			l.hasDate = true
-		case 'd':
-			if n <= 2 {
-				l.hasDate = true
-			}
-		case 'z':
+		case "zone":
 			l.hasZone = true
 		}
+		afterSeconds = c == 's'
 		b.WriteString(g)
+		want.WriteString(example.Format(g))
 		i += n
 	}
 	l.goLayout = b.String()
+	// Go layouts have no separators, so parts next to each other can read as another token,
+	// such as "M" and "s" giving "15", the hour.
+	if example.Format(l.goLayout) != want.String() {
+		return dateLayout{}, errors.New("layout can't be translated to Go")
+	}
 	return l, nil
 }
 
@@ -114,6 +131,30 @@ func goToken(token string) (string, error) {
 		return "-07:00", nil
 	}
 	return "", fmt.Errorf("unknown token %q", token)
+}
+
+// dateField names the part of a date a known token sets.
+func dateField(token string) string {
+	switch token[0] {
+	case 'y':
+		return "year"
+	case 'M':
+		return "month"
+	case 'd':
+		if len(token) > 2 {
+			return "weekday"
+		}
+		return "day"
+	case 'H', 'h':
+		return "hour"
+	case 'm':
+		return "minute"
+	case 's':
+		return "second"
+	case 't':
+		return "AM or PM"
+	}
+	return "zone"
 }
 
 func isASCIILetter(c byte) bool {
