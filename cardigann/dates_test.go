@@ -90,6 +90,8 @@ func TestDateparseFilter(t *testing.T) {
 		want   string
 	}{
 		{name: "with a zone", layout: "yyyy-MM-dd HH:mm:ss zzz", value: "2026-03-01 14:05:09 +08:00", want: "2026-03-01T14:05:09+08:00"},
+		{name: "zone without a colon", layout: "ddd, dd MMM yyyy HH:mm:ss zzz", value: "Sat, 07 Mar 2009 21:04:08 +0000", want: "2009-03-07T21:04:08Z"},
+		{name: "negative zone without a colon", layout: "yyyy-MM-dd HH:mm zzz", value: "2026-03-01 14:05 -0330", want: "2026-03-01T14:05:00-03:30"},
 		{name: "without a zone is UTC", layout: "dd-MM-yyyy HH:mm", value: "01-03-2026 14:05", want: "2026-03-01T14:05:00Z"},
 		{name: "spaces collapsed", layout: "dd-MM-yyyy HH:mm", value: "  01-03-2026 \t 14:05 ", want: "2026-03-01T14:05:00Z"},
 		{name: "month name in any case", layout: "dd MMM yyyy", value: "01 MAR 2026", want: "2026-03-01T00:00:00Z"},
@@ -140,6 +142,8 @@ func TestDateparseFilterRunErrors(t *testing.T) {
 		{"empty", "dd-MM-yyyy HH:mm", "", time.Time{}},
 		{"invalid UTF-8", "dd-MM-yyyy HH:mm", "01-03-2026 \xff" + secret, time.Time{}},
 		{"very long", "dd-MM-yyyy HH:mm", strings.Repeat("1", 1<<20) + secret, time.Time{}},
+		{"one-digit zone hour", "yyyy-MM-dd HH:mm zzz", "2026-03-01 14:05 +8:00", time.Time{}},
+		{"zone without minutes", "yyyy-MM-dd HH:mm zzz", "2026-03-01 14:05 +08", time.Time{}},
 		{"day out of range", "dd-MM-yyyy HH:mm", "32-03-2026 14:05", time.Time{}},
 		{"leap day in a year without one", "MM/dd", "02/29", time.Time{}},
 		{"leap day ahead and none last year", "MM/dd", "02/29", time.Date(2028, 1, 10, 12, 0, 0, 0, time.UTC)},
@@ -199,17 +203,19 @@ func FuzzParseDotnetLayout(f *testing.F) {
 		if err != nil {
 			return
 		}
-		text := ref.Format(l.goLayout)
-		got, err := time.Parse(l.goLayout, text)
-		if err != nil {
-			t.Fatalf("layout %q (%q): time.Parse(%q) error = %v", layout, l.goLayout, text, err)
-		}
-		// Go ignores the weekday when it reads, so a weekday only reads back with a full date.
-		if strings.Contains(l.goLayout, "Mon") {
-			return
-		}
-		if again := got.Format(l.goLayout); again != text {
-			t.Errorf("layout %q (%q): read %q back as %q", layout, l.goLayout, text, again)
+		for _, goLayout := range l.goLayouts() {
+			text := ref.Format(goLayout)
+			got, err := time.Parse(goLayout, text)
+			if err != nil {
+				t.Fatalf("layout %q (%q): time.Parse(%q) error = %v", layout, goLayout, text, err)
+			}
+			// Go ignores the weekday when it reads, so a weekday only reads back with a full date.
+			if strings.Contains(goLayout, "Mon") {
+				continue
+			}
+			if again := got.Format(goLayout); again != text {
+				t.Errorf("layout %q (%q): read %q back as %q", layout, goLayout, text, again)
+			}
 		}
 	})
 }

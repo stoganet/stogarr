@@ -20,13 +20,20 @@ func dateparseFilter(f Filter) (filterStep, error) {
 	}
 	// Not wrapped, because time.Parse errors quote the value.
 	errNoMatch := fmt.Errorf("date doesn't match layout %q", layout)
+	layouts := l.goLayouts()
 	return func(value string, _ map[string]any, now time.Time) (string, error) {
+		var err error
 		value = strings.Join(strings.Fields(value), " ")
 		// .NET reads AM and PM in any case; Go only in upper case.
 		if l.hasAMPM {
 			value = asciiUpper(value)
 		}
-		t, err := time.ParseInLocation(l.goLayout, value, time.UTC)
+		var t time.Time
+		for _, goLayout := range layouts {
+			if t, err = time.ParseInLocation(goLayout, value, time.UTC); err == nil {
+				break
+			}
+		}
 		if err != nil {
 			return "", errNoMatch
 		}
@@ -49,6 +56,15 @@ func dateparseFilter(f Filter) (filterStep, error) {
 		}
 		return t.Format(time.RFC3339), nil
 	}, nil
+}
+
+// goLayouts gives the Go layouts to try. .NET reads a zone with or without the colon,
+// and RSS dates leave it out.
+func (l dateLayout) goLayouts() []string {
+	if !l.hasZone {
+		return []string{l.goLayout}
+	}
+	return []string{l.goLayout, strings.Replace(l.goLayout, "-07:00", "-0700", 1)}
 }
 
 // asciiUpper upper-cases ASCII letters only.
