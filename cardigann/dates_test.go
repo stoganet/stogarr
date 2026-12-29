@@ -3,6 +3,7 @@ package cardigann
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseDotnetLayout(t *testing.T) {
@@ -76,4 +77,32 @@ func TestParseDotnetLayoutRejects(t *testing.T) {
 			}
 		})
 	}
+}
+
+// FuzzParseDotnetLayout checks that every layout parseDotnetLayout accepts gives a Go layout
+// that reads back what it writes.
+func FuzzParseDotnetLayout(f *testing.F) {
+	for _, s := range []string{"yyyy-MM-dd HH:mm:ss zzz", "ddd, dd MMM yyyy HH:mm:ss zzz", "HH:mm·d-MMM-yy zzz", "MMM d yyyyh:mm tt", "dd_MM_yyyy", "MM_d", "'", "yyyyy", "ddd"} {
+		f.Add(s)
+	}
+	// Every field that takes 1 or 2 digits has 2 here, so adjacent numbers stay apart.
+	ref := time.Date(2026, 11, 17, 22, 34, 58, 0, time.FixedZone("", 5*3600+1800))
+	f.Fuzz(func(t *testing.T, layout string) {
+		l, err := parseDotnetLayout(layout)
+		if err != nil {
+			return
+		}
+		text := ref.Format(l.goLayout)
+		got, err := time.Parse(l.goLayout, text)
+		if err != nil {
+			t.Fatalf("layout %q (%q): time.Parse(%q) error = %v", layout, l.goLayout, text, err)
+		}
+		// Go ignores the weekday when it reads, so a weekday only reads back with a full date.
+		if strings.Contains(l.goLayout, "Mon") {
+			return
+		}
+		if again := got.Format(l.goLayout); again != text {
+			t.Errorf("layout %q (%q): read %q back as %q", layout, l.goLayout, text, again)
+		}
+	})
 }
