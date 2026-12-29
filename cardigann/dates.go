@@ -8,26 +8,77 @@ import (
 	"unicode/utf8"
 )
 
+// dateparseFilter reads a date in a .NET layout and writes it as RFC 3339, for dateparse and timeparse.
+func dateparseFilter(f Filter) (filterStep, error) {
+	if err := wantArgs(f, 1); err != nil {
+		return nil, err
+	}
+	layout := f.Args[0]
+	l, err := parseDotnetLayout(layout)
+	if err != nil {
+		return nil, err
+	}
+	// Not wrapped, because time.Parse errors quote the value.
+	errNoMatch := fmt.Errorf("date doesn't match layout %q", layout)
+	return func(value string, _ map[string]any, now time.Time) (string, error) {
+		value = strings.Join(strings.Fields(value), " ")
+		// .NET reads AM and PM in any case; Go only in upper case.
+		if l.hasAMPM {
+			value = asciiUpper(value)
+		}
+		t, err := time.ParseInLocation(l.goLayout, value, time.UTC)
+		if err != nil {
+			return "", errNoMatch
+		}
+		// The site's today, unlike Jackett, which takes the server's.
+		day := now.In(t.Location())
+		switch {
+		case !l.hasDate:
+			t = time.Date(day.Year(), day.Month(), day.Day(), t.Hour(), t.Minute(), t.Second(), 0, t.Location())
+		case !l.hasYear:
+			month, d := t.Month(), t.Day()
+			t = time.Date(day.Year(), month, d, t.Hour(), t.Minute(), t.Second(), 0, t.Location())
+			// More than a day ahead is last year; the margin allows for a fast site clock.
+			if t.After(now.Add(24 * time.Hour)) {
+				t = t.AddDate(-1, 0, 0)
+			}
+			// 29 February moved to 1 March, so neither year has the date.
+			if t.Month() != month || t.Day() != d {
+				return "", errNoMatch
+			}
+		}
+		return t.Format(time.RFC3339), nil
+	}, nil
+}
+
+// asciiUpper upper-cases ASCII letters only.
+func asciiUpper(s string) string {
+	return strings.Map(func(r rune) rune {
+		if 'a' <= r && r <= 'z' {
+			return r - 'a' + 'A'
+		}
+		return r
+	}, s)
+}
+
 // dateLayout is a .NET date layout translated for time.Parse, with the parts it leaves out.
 type dateLayout struct {
 	goLayout string
 	hasYear  bool
 	hasDate  bool
 	hasZone  bool
+	hasAMPM  bool
 }
 
-// parseDotnetLayout translates the .NET custom date format definitions use into a Go layout.
-// It accepts the tokens definitions use and refuses the rest, because Go layouts have no
-// escape and an unknown token would be read as text.
+// parseDotnetLayout translates a .NET date layout into a Go one, refusing what Go would read differently.
 func parseDotnetLayout(layout string) (dateLayout, error) {
-	// Jackett collapses spaces in the value, so a layout with two spaces could never match.
+	// Values have their spaces collapsed, so layouts do too.
 	layout = strings.Join(strings.Fields(layout), " ")
 	if layout == "" {
 		return dateLayout{}, errors.New("layout is empty")
 	}
 	var l dateLayout
 	var b strings.Builder
-	// want is the example time written one part at a time, as the layout means it.
 	var want strings.Builder
 	example := time.Date(2009, 3, 7, 21, 4, 8, 0, time.FixedZone("", 5*3600+1800))
 	afterSeconds := false
@@ -41,11 +92,11 @@ func parseDotnetLayout(layout string) (dateLayout, error) {
 		token := layout[i : i+n]
 		if !isASCIILetter(c) {
 			r, size := utf8.DecodeRuneInString(layout[i:])
-			// Go could read an ASCII digit as part of a layout, and .NET escapes text with the others.
+			// Go reads digits as layout; .NET escapes with the others.
 			if '0' <= r && r <= '9' || strings.ContainsRune(`'"\%`, r) {
 				return dateLayout{}, fmt.Errorf("literal %q can't be read", string(r))
 			}
-			// Go reads a period or comma and digits after the seconds as a fraction.
+			// Go reads these after seconds as a fraction.
 			if afterSeconds && (r == '.' || r == ',') {
 				return dateLayout{}, fmt.Errorf("literal %q after seconds can't be read", string(r))
 			}
@@ -60,7 +111,7 @@ func parseDotnetLayout(layout string) (dateLayout, error) {
 			return dateLayout{}, err
 		}
 		field := dateField(token)
-		// Go keeps the last value of a field it reads twice, where .NET checks they agree.
+		// Go keeps the last of a repeated field; .NET checks they agree.
 		if seen[field] {
 			return dateLayout{}, fmt.Errorf("%q repeats the %s", token, field)
 		}
@@ -73,6 +124,8 @@ func parseDotnetLayout(layout string) (dateLayout, error) {
 			l.hasDate = true
 		case "zone":
 			l.hasZone = true
+		case "AM or PM":
+			l.hasAMPM = true
 		}
 		afterSeconds = c == 's'
 		b.WriteString(g)
@@ -80,8 +133,7 @@ func parseDotnetLayout(layout string) (dateLayout, error) {
 		i += n
 	}
 	l.goLayout = b.String()
-	// Go layouts have no separators, so parts next to each other can read as another token,
-	// such as "M" and "s" giving "15", the hour.
+	// Adjacent parts can merge into another Go token, such as "M" and "s" into "15".
 	if example.Format(l.goLayout) != want.String() {
 		return dateLayout{}, errors.New("layout can't be translated to Go")
 	}

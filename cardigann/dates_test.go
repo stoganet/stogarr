@@ -1,6 +1,7 @@
 package cardigann
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -16,14 +17,14 @@ func TestParseDotnetLayout(t *testing.T) {
 		{"dd-MM-yyyy HH:mm", dateLayout{goLayout: "02-01-2006 15:04", hasYear: true, hasDate: true}},
 		{"ddd, dd MMM yyyy HH:mm:ss zzz", dateLayout{goLayout: "Mon, 02 Jan 2006 15:04:05 -07:00", hasYear: true, hasDate: true, hasZone: true}},
 		{"dddd, d. MMMM, yyyy", dateLayout{goLayout: "Monday, 2. January, 2006", hasYear: true, hasDate: true}},
-		{"yy-MM-dd hh:mm:ss tt", dateLayout{goLayout: "06-01-02 03:04:05 PM", hasYear: true, hasDate: true}},
-		{"MMM d yyyyh:mm tt", dateLayout{goLayout: "Jan 2 20063:04 PM", hasYear: true, hasDate: true}},
+		{"yy-MM-dd hh:mm:ss tt", dateLayout{goLayout: "06-01-02 03:04:05 PM", hasYear: true, hasDate: true, hasAMPM: true}},
+		{"MMM d yyyyh:mm tt", dateLayout{goLayout: "Jan 2 20063:04 PM", hasYear: true, hasDate: true, hasAMPM: true}},
 		{"d/M/yyyy H:m:s", dateLayout{goLayout: "2/1/2006 15:4:5", hasYear: true, hasDate: true}},
 		{"yyMMdd HH:mm:ss", dateLayout{goLayout: "060102 15:04:05", hasYear: true, hasDate: true}},
 		{"dd_MM_yyyy zzz", dateLayout{goLayout: "02_01_2006 -07:00", hasYear: true, hasDate: true, hasZone: true}},
 		{"/yyyy/MM/dd zzz", dateLayout{goLayout: "/2006/01/02 -07:00", hasYear: true, hasDate: true, hasZone: true}},
 		{"MM/dd HH:mm", dateLayout{goLayout: "01/02 15:04", hasDate: true}},
-		{"htt MMM. d", dateLayout{goLayout: "3PM Jan. 2", hasDate: true}},
+		{"htt MMM. d", dateLayout{goLayout: "3PM Jan. 2", hasDate: true, hasAMPM: true}},
 		{"HH:mm zzz", dateLayout{goLayout: "15:04 -07:00", hasZone: true}},
 		{"HH:mm·d-MMM-yy zzz", dateLayout{goLayout: "15:04·2-Jan-06 -07:00", hasYear: true, hasDate: true, hasZone: true}},
 		{"d MMMM yyyy г.", dateLayout{goLayout: "2 January 2006 г.", hasYear: true, hasDate: true}},
@@ -74,6 +75,112 @@ func TestParseDotnetLayoutRejects(t *testing.T) {
 			_, err := parseDotnetLayout(tt.layout)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("parseDotnetLayout() error = %v, want it to contain %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestDateparseFilter(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		layout string
+		value  string
+		now    time.Time
+		want   string
+	}{
+		{name: "with a zone", layout: "yyyy-MM-dd HH:mm:ss zzz", value: "2026-03-01 14:05:09 +08:00", want: "2026-03-01T14:05:09+08:00"},
+		{name: "without a zone is UTC", layout: "dd-MM-yyyy HH:mm", value: "01-03-2026 14:05", want: "2026-03-01T14:05:00Z"},
+		{name: "spaces collapsed", layout: "dd-MM-yyyy HH:mm", value: "  01-03-2026 \t 14:05 ", want: "2026-03-01T14:05:00Z"},
+		{name: "month name in any case", layout: "dd MMM yyyy", value: "01 MAR 2026", want: "2026-03-01T00:00:00Z"},
+		{name: "pm in lowercase", layout: "MMM d yyyy hh:mm tt", value: "Mar 1 2026 02:05 pm", want: "2026-03-01T14:05:00Z"},
+		{name: "no year takes this year", layout: "MM/dd HH:mm", value: "02/28 10:00", want: "2026-02-28T10:00:00Z"},
+		{name: "no year in the future takes last year", layout: "MM/dd HH:mm", value: "12/28 10:00", want: "2025-12-28T10:00:00Z"},
+		{name: "no year a little in the future stays this year", layout: "MM/dd HH:mm", value: "03/05 18:00", want: "2026-03-05T18:00:00Z"},
+		{name: "no year over a day in the future takes last year", layout: "MM/dd HH:mm", value: "03/06 13:00", want: "2025-03-06T13:00:00Z"},
+		{name: "leap day without a year after it", layout: "MM/dd", value: "02/29", now: time.Date(2028, 3, 10, 12, 0, 0, 0, time.UTC), want: "2028-02-29T00:00:00Z"},
+		{name: "no year with a zone", layout: "dd MMMMHH:mm zzz", value: "05 March19:30 +08:00", want: "2026-03-05T19:30:00+08:00"},
+		{name: "time only takes today", layout: "HH:mm zzz", value: "09:30 +08:00", want: "2026-03-05T09:30:00+08:00"},
+		{name: "time only takes today in its zone", layout: "HH:mm zzz", value: "09:30 +13:00", want: "2026-03-06T09:30:00+13:00"},
+		{name: "two-digit year", layout: "dd/MM/yy HH:mm", value: "01/03/26 14:05", want: "2026-03-01T14:05:00Z"},
+		{name: "leap day without a year", layout: "MM/dd", value: "02/29", now: time.Date(2024, 3, 5, 12, 0, 0, 0, time.UTC), want: "2024-02-29T00:00:00Z"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			step, err := dateparseFilter(Filter{Name: "dateparse", Args: Args{tt.layout}})
+			if err != nil {
+				t.Fatalf("dateparseFilter() error = %v", err)
+			}
+			now := tt.now
+			if now.IsZero() {
+				now = testNow()
+			}
+			got, err := step(tt.value, nil, now)
+			if err != nil {
+				t.Fatalf("step() error = %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("step() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestDateparseFilterRunErrors(t *testing.T) {
+	t.Parallel()
+	const secret = "s3cr3t"
+	tests := []struct {
+		name   string
+		layout string
+		value  string
+		now    time.Time
+	}{
+		{"no match", "dd-MM-yyyy HH:mm", "yesterday " + secret, time.Time{}},
+		{"empty", "dd-MM-yyyy HH:mm", "", time.Time{}},
+		{"invalid UTF-8", "dd-MM-yyyy HH:mm", "01-03-2026 \xff" + secret, time.Time{}},
+		{"very long", "dd-MM-yyyy HH:mm", strings.Repeat("1", 1<<20) + secret, time.Time{}},
+		{"day out of range", "dd-MM-yyyy HH:mm", "32-03-2026 14:05", time.Time{}},
+		{"leap day in a year without one", "MM/dd", "02/29", time.Time{}},
+		{"leap day ahead and none last year", "MM/dd", "02/29", time.Date(2028, 1, 10, 12, 0, 0, 0, time.UTC)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			step, err := dateparseFilter(Filter{Name: "dateparse", Args: Args{tt.layout}})
+			if err != nil {
+				t.Fatalf("dateparseFilter() error = %v", err)
+			}
+			now := tt.now
+			if now.IsZero() {
+				now = testNow()
+			}
+			_, err = step(tt.value, nil, now)
+			want := fmt.Sprintf("date doesn't match layout %q", tt.layout)
+			if err == nil || err.Error() != want {
+				t.Errorf("step() error = %v, want %q", err, want)
+			}
+		})
+	}
+}
+
+func TestDateparseFilterRejects(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		args Args
+		want string
+	}{
+		{"no layout", nil, "needs 1 argument, got 0"},
+		{"two layouts", Args{"yyyy", "MM"}, "needs 1 argument, got 2"},
+		{"bad layout", Args{"yyyy-MM-dd K"}, `unknown token "K"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := dateparseFilter(Filter{Name: "dateparse", Args: tt.args})
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("dateparseFilter() error = %v, want it to contain %q", err, tt.want)
 			}
 		})
 	}
