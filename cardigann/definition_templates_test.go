@@ -38,6 +38,7 @@ func TestCheckTemplatesRejects(t *testing.T) {
 		{"later field", strings.Replace(minimal, "      selector: a\n", "      text: \"{{ .Result.size }}\"\n", 1), "search.fields.title"},
 		{"field reading itself", strings.Replace(minimal, "      selector: a\n", "      selector: a\n      filters:\n        - name: prepend\n          args: \"{{ .Result.title }}\"\n", 1), ".Result.title"},
 		{"keywords in keywordsfilters", strings.Replace(minimal, "  rows:\n", "  keywordsfilters:\n    - name: append\n      args: \"{{ .Keywords }}\"\n  rows:\n", 1), "search.keywordsfilters"},
+		{"broken filter", strings.Replace(minimal, "      selector: a\n", "      selector: a\n      filters:\n        - name: regexp\n          args: \"a+\"\n", 1), "search.fields.title.filters[0] regexp: regex has no group 1"},
 		{"unknown setting", minimal + "login:\n  inputs:\n    u: \"{{ .Config.username }}\"\n", ".Config.username"},
 	}
 	for _, tt := range tests {
