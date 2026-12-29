@@ -43,13 +43,21 @@ func dateparseFilter(f Filter) (filterStep, error) {
 		case !l.hasDate:
 			t = time.Date(day.Year(), day.Month(), day.Day(), t.Hour(), t.Minute(), t.Second(), 0, t.Location())
 		case !l.hasYear:
-			month, d := t.Month(), t.Day()
-			t = time.Date(day.Year(), month, d, t.Hour(), t.Minute(), t.Second(), 0, t.Location())
-			// More than a day ahead is last year; the margin allows for a fast site clock.
-			if t.After(now.Add(24 * time.Hour)) {
-				t = t.AddDate(-1, 0, 0)
+			month, d, clock := t.Month(), t.Day(), t
+			build := func(year int) time.Time {
+				return time.Date(year, month, d, clock.Hour(), clock.Minute(), clock.Second(), 0, clock.Location())
 			}
-			// 29 February moved to 1 March, so neither year has the date.
+			t = build(day.Year())
+			// A 29 February this year lacks moves to 1 March, so compare the day before.
+			ahead := t
+			if t.Month() != month {
+				ahead = t.AddDate(0, 0, -1)
+			}
+			// More than a day ahead is last year; the margin allows for a fast site clock.
+			if ahead.After(now.Add(24 * time.Hour)) {
+				t = build(day.Year() - 1)
+			}
+			// 29 February moved to 1 March, so the chosen year doesn't have the date.
 			if t.Month() != month || t.Day() != d {
 				return "", errNoMatch
 			}

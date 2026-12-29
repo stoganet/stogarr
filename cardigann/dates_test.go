@@ -100,6 +100,7 @@ func TestDateparseFilter(t *testing.T) {
 		{name: "no year in the future takes last year", layout: "MM/dd HH:mm", value: "12/28 10:00", want: "2025-12-28T10:00:00Z"},
 		{name: "no year a little in the future stays this year", layout: "MM/dd HH:mm", value: "03/05 18:00", want: "2026-03-05T18:00:00Z"},
 		{name: "no year over a day in the future takes last year", layout: "MM/dd HH:mm", value: "03/06 13:00", want: "2025-03-06T13:00:00Z"},
+		{name: "leap day without a year from last year", layout: "MM/dd", value: "02/29", now: time.Date(2025, 1, 10, 12, 0, 0, 0, time.UTC), want: "2024-02-29T00:00:00Z"},
 		{name: "leap day without a year after it", layout: "MM/dd", value: "02/29", now: time.Date(2028, 3, 10, 12, 0, 0, 0, time.UTC), want: "2028-02-29T00:00:00Z"},
 		{name: "no year with a zone", layout: "dd MMMMHH:mm zzz", value: "05 March19:30 +08:00", want: "2026-03-05T19:30:00+08:00"},
 		{name: "time only takes today", layout: "HH:mm zzz", value: "09:30 +08:00", want: "2026-03-05T09:30:00+08:00"},
@@ -146,6 +147,7 @@ func TestDateparseFilterRunErrors(t *testing.T) {
 		{"zone without minutes", "yyyy-MM-dd HH:mm zzz", "2026-03-01 14:05 +08", time.Time{}},
 		{"day out of range", "dd-MM-yyyy HH:mm", "32-03-2026 14:05", time.Time{}},
 		{"leap day in a year without one", "MM/dd", "02/29", time.Time{}},
+		{"leap day passed in a year without one", "MM/dd", "02/29", time.Date(2025, 3, 10, 12, 0, 0, 0, time.UTC)},
 		{"leap day ahead and none last year", "MM/dd", "02/29", time.Date(2028, 1, 10, 12, 0, 0, 0, time.UTC)},
 	}
 	for _, tt := range tests {
