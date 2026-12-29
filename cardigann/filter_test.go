@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -15,10 +16,10 @@ func TestFilterChainRun(t *testing.T) {
 	t.Parallel()
 	errStep := errors.New("step failed")
 	add := func(s string) filterStep {
-		return func(value string, _ map[string]any) (string, error) { return value + s, nil }
+		return func(value string, _ map[string]any, _ time.Time) (string, error) { return value + s, nil }
 	}
-	fail := func(string, map[string]any) (string, error) { return "", errStep }
-	never := func(string, map[string]any) (string, error) { panic("a step ran after an error") }
+	fail := func(string, map[string]any, time.Time) (string, error) { return "", errStep }
+	never := func(string, map[string]any, time.Time) (string, error) { panic("a step ran after an error") }
 	tests := []struct {
 		name    string
 		chain   filterChain
@@ -32,7 +33,7 @@ func TestFilterChainRun(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := tt.chain.run("a", nil)
+			got, err := tt.chain.run("a", nil, time.Time{})
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("run() error = %v, want %v", err, tt.wantErr)
 			}
@@ -42,6 +43,23 @@ func TestFilterChainRun(t *testing.T) {
 		})
 	}
 }
+
+func TestFilterChainRunPassesNow(t *testing.T) {
+	t.Parallel()
+	stamp := func(value string, _ map[string]any, now time.Time) (string, error) {
+		return value + now.Format(time.DateOnly), nil
+	}
+	got, err := filterChain{stamp, stamp}.run("", nil, testNow())
+	if err != nil {
+		t.Fatalf("run() error = %v", err)
+	}
+	if want := "2026-03-052026-03-05"; got != want {
+		t.Errorf("run() = %q, want %q", got, want)
+	}
+}
+
+// testNow is the time test filters run at.
+func testNow() time.Time { return time.Date(2026, 3, 5, 12, 0, 0, 0, time.UTC) }
 
 // genres is a genre list as definitions pass it to validate.
 const genres = "Action, Adventure, Animation, Biography, Comedy, Crime, Documentary, Drama, Family, Fantasy, Game-Show, History, Horror, Kids, Music, Musical, Mystery, News, Reality-TV, Romance, Sci-Fi, Science-Fiction, Sport, Soap, Talk-Show, Thriller, War, Western"
@@ -101,7 +119,7 @@ func TestCompileFilters(t *testing.T) {
 			if err != nil {
 				t.Fatalf("compileFilters() error = %v", err)
 			}
-			got, err := chain.run(tt.value, testValues())
+			got, err := chain.run(tt.value, testValues(), testNow())
 			if err != nil {
 				t.Fatalf("run() error = %v", err)
 			}
@@ -179,7 +197,7 @@ func TestFilterErrorHidesValues(t *testing.T) {
 			}
 			v := testValues()
 			v["Config"].(map[string]any)["password"] = secret
-			_, err = chain.run(secret, v)
+			_, err = chain.run(secret, v, testNow())
 			if !errors.Is(err, errRegexTimeout) {
 				t.Fatalf("run() error = %v, want %v", err, errRegexTimeout)
 			}
@@ -213,7 +231,7 @@ func TestFilterRunErrors(t *testing.T) {
 			if err != nil {
 				t.Fatalf("compileFilters() error = %v", err)
 			}
-			_, err = chain.run(tt.value, testValues())
+			_, err = chain.run(tt.value, testValues(), testNow())
 			if err == nil {
 				t.Fatal("run() error = nil")
 			}
@@ -246,7 +264,7 @@ func TestFilterSizeLimitNamesTheFilter(t *testing.T) {
 			if err != nil {
 				t.Fatalf("compileFilters() error = %v", err)
 			}
-			_, err = chain.run(tt.value, testValues())
+			_, err = chain.run(tt.value, testValues(), testNow())
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("run() error = %v, want %v", err, tt.wantErr)
 			}
@@ -279,7 +297,7 @@ func TestFilterSizeLimit(t *testing.T) {
 				t.Fatalf("compileFilter() error = %v", err)
 			}
 			// The step itself must refuse, before it builds the long value.
-			_, err = step(tt.value, testValues())
+			_, err = step(tt.value, testValues(), testNow())
 			if !errors.Is(err, tt.wantErr) {
 				t.Errorf("step() error = %v, want %v", err, tt.wantErr)
 			}
