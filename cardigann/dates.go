@@ -37,6 +37,10 @@ func dateparseFilter(f Filter) (filterStep, error) {
 		if err != nil {
 			return "", errNoMatch
 		}
+		// RFC 3339 can't write a zone of a day or more, which Go reads from "+24:00".
+		if _, off := t.Zone(); off <= -24*3600 || off >= 24*3600 {
+			return "", errNoMatch
+		}
 		t, ok := fillDate(l, t, now)
 		if !ok {
 			return "", errNoMatch
