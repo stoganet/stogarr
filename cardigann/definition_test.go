@@ -111,6 +111,7 @@ func TestParseAccepts(t *testing.T) {
 		{"download selector using the before response", minimal + "download:\n  selectors:\n    - selector: a.dl\n      attribute: href\n      usebeforeresponse: true\n"},
 		{"alias inside a field", strings.Replace(minimal, "      selector: a\n", "      selector: &title a\n    _title:\n      selector: *title\n", 1)},
 		{"merge key inside a field", strings.Replace(minimal, "    size:\n      selector: td.size\n", "    size: &base\n      selector: td.size\n    grabs:\n      <<: *base\n      attribute: title\n", 1)},
+		{"escaped slash in a quoted string", strings.Replace(minimal, "      selector: a\n", "      selector: \"a[href^=\\/]\"\n", 1)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -180,7 +181,7 @@ func TestParseRejects(t *testing.T) {
 		{"duplicate field", strings.Replace(minimal, "    size:\n", "    title:\n      selector: b\n    size:\n", 1), "title"},
 		{"duplicate field through an alias", strings.Replace(minimal, "    title:\n", "    &k title:\n      selector: b\n    *k :\n", 1), "title"},
 		{"missing name", strings.Replace(minimal, "name: Example\n", "", 1), "name"},
-		{"list where one value belongs", strings.Replace(minimal, "    search: [q]\n", "    search: [q]\n  categories:\n    \"1\": [Movies]\n", 1), "cannot unmarshal"},
+		{"list where one value belongs", strings.Replace(minimal, "    search: [q]\n", "    search: [q]\n  categories:\n    \"1\": [Movies]\n", 1), "cannot construct"},
 		{"scalar as a list", minimal + "settings:\n  - name: x\n    type: text\n    default: [a]\n", "single value"},
 		{"filter args as a map", strings.Replace(minimal, "      selector: a\n", "      selector: a\n      filters:\n        - name: append\n          args: {a: b}\n", 1), "value or a list"},
 		{"filter args with a list inside", strings.Replace(minimal, "      selector: a\n", "      selector: a\n      filters:\n        - name: append\n          args: [[a]]\n", 1), "single values"},

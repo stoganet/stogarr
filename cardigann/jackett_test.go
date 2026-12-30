@@ -41,17 +41,12 @@ func TestJackettDefinitions(t *testing.T) {
 	t.Logf("read %d of %d definitions", len(files)-failed, len(files))
 }
 
-// knownFailures are definitions the engine cannot read yet.
+// knownFailures are definitions the engine does not read.
 var knownFailures = map[string]bool{
-	// YAML escapes that YamlDotNet accepts and go-yaml rejects.
-	"arabtorrents.yml":  true,
-	"btarg.yml":         true,
-	"swarmazon-api.yml": true,
-	"tormac.yml":        true,
-
-	// A template nested inside a template string.
+	// A template nested inside a template string, which Jackett runs only
+	// because it evaluates join before if.
 	"97d.yml": true,
 
-	// A field that reads its own value, which Jackett fails on for the first row.
+	// A field that reads its own value, which Jackett fails on too.
 	"redstartorrent.yml": true,
 }
