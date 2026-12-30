@@ -63,12 +63,15 @@ func TestParseDotnetLayoutRejects(t *testing.T) {
 		{"percent", "%d", `literal "%" can't be read`},
 		{"comma after seconds", "HH:mm:ss,d", `literal "," after seconds can't be read`},
 		{"period after seconds", "m:s.d", `literal "." after seconds can't be read`},
-		{"hour twice", "Hh", `"h" repeats the hour`},
+		{"one-digit month before the day", "yyyyMd", `"d" after "M" can't be read`},
+		{"one-digit month before a two-digit day", "yyyyMdd", `"dd" after "M" can't be read`},
+		{"one-digit minute before seconds", "H:mss", `"ss" after "m" can't be read`},
+		{"hour twice", "H h", `"h" repeats the hour`},
 		{"day twice", "d dd", `"dd" repeats the day`},
 		{"month twice", "MM MMM", `"MMM" repeats the month`},
 		{"weekday twice", "ddd dddd", `"dddd" repeats the weekday`},
 		{"underscore before d", "MM_d", "layout can't be translated to Go"},
-		{"month and seconds together", "Msh", "layout can't be translated to Go"},
+		{"month and seconds together", "Msh", `"s" after "M" can't be read`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -203,28 +206,33 @@ func TestDateparseFilterRejects(t *testing.T) {
 // FuzzParseDotnetLayout checks that every layout parseDotnetLayout accepts gives a Go layout
 // that reads back what it writes.
 func FuzzParseDotnetLayout(f *testing.F) {
-	for _, s := range []string{"yyyy-MM-dd HH:mm:ss zzz", "ddd, dd MMM yyyy HH:mm:ss zzz", "HH:mm·d-MMM-yy zzz", "MMM d yyyyh:mm tt", "dd_MM_yyyy", "MM_d", "'", "yyyyy", "ddd"} {
+	for _, s := range []string{"yyyy-MM-dd HH:mm:ss zzz", "ddd, dd MMM yyyy HH:mm:ss zzz", "HH:mm·d-MMM-yy zzz", "MMM d yyyyh:mm tt", "dd_MM_yyyy", "MM_d", "'", "yyyyy", "ddd", "yyyyMd"} {
 		f.Add(s)
 	}
-	// Every field that takes 1 or 2 digits has 2 here, so adjacent numbers stay apart.
-	ref := time.Date(2026, 11, 17, 22, 34, 58, 0, time.FixedZone("", 5*3600+1800))
+	// Fields of two digits and of one, so both widths read back.
+	refs := []time.Time{
+		time.Date(2026, 11, 17, 22, 34, 58, 0, time.FixedZone("", 5*3600+1800)),
+		time.Date(2026, 3, 5, 9, 5, 7, 0, time.FixedZone("", -(3*3600+1800))),
+	}
 	f.Fuzz(func(t *testing.T, layout string) {
 		l, err := parseDotnetLayout(layout)
 		if err != nil {
 			return
 		}
-		for _, goLayout := range l.goLayouts() {
-			text := ref.Format(goLayout)
-			got, err := time.Parse(goLayout, text)
-			if err != nil {
-				t.Fatalf("layout %q (%q): time.Parse(%q) error = %v", layout, goLayout, text, err)
-			}
-			// Go ignores the weekday when it reads, so a weekday only reads back with a full date.
-			if strings.Contains(goLayout, "Mon") {
-				continue
-			}
-			if again := got.Format(goLayout); again != text {
-				t.Errorf("layout %q (%q): read %q back as %q", layout, goLayout, text, again)
+		for _, ref := range refs {
+			for _, goLayout := range l.goLayouts() {
+				text := ref.Format(goLayout)
+				got, err := time.Parse(goLayout, text)
+				if err != nil {
+					t.Fatalf("layout %q (%q): time.Parse(%q) error = %v", layout, goLayout, text, err)
+				}
+				// Go ignores the weekday when it reads, so a weekday only reads back with a full date.
+				if strings.Contains(goLayout, "Mon") {
+					continue
+				}
+				if again := got.Format(goLayout); again != text {
+					t.Errorf("layout %q (%q): read %q back as %q", layout, goLayout, text, again)
+				}
 			}
 		}
 	})

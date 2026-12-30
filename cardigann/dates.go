@@ -125,6 +125,7 @@ func parseDotnetLayout(layout string) (dateLayout, error) {
 	var want strings.Builder
 	example := time.Date(2009, 3, 7, 21, 4, 8, 0, time.FixedZone("", 5*3600+1800))
 	afterSeconds := false
+	oneDigit := "" // a token just before that takes 1 or 2 digits
 	seen := map[string]bool{}
 	for i := 0; i < len(layout); {
 		c := layout[i]
@@ -144,6 +145,7 @@ func parseDotnetLayout(layout string) (dateLayout, error) {
 				return dateLayout{}, fmt.Errorf("literal %q after seconds can't be read", string(r))
 			}
 			afterSeconds = false
+			oneDigit = ""
 			b.WriteString(layout[i : i+size])
 			want.WriteString(layout[i : i+size])
 			i += size
@@ -152,6 +154,14 @@ func parseDotnetLayout(layout string) (dateLayout, error) {
 		g, err := goToken(token)
 		if err != nil {
 			return dateLayout{}, err
+		}
+		// Go and .NET both read up to 2 digits for it, so it would take the next number's digit.
+		if oneDigit != "" && isNumber(token) {
+			return dateLayout{}, fmt.Errorf("%q after %q can't be read", token, oneDigit)
+		}
+		oneDigit = ""
+		if n == 1 && isNumber(token) {
+			oneDigit = token
 		}
 		field := dateField(token)
 		// Go keeps the last of a repeated field; .NET checks they agree.
@@ -250,6 +260,17 @@ func dateField(token string) string {
 		return "AM or PM"
 	}
 	return "zone"
+}
+
+// isNumber reports whether a known token is written in digits.
+func isNumber(token string) bool {
+	switch token[0] {
+	case 't', 'z':
+		return false
+	case 'M', 'd':
+		return len(token) <= 2
+	}
+	return true
 }
 
 func isASCIILetter(c byte) bool {
