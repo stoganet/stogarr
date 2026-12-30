@@ -34,8 +34,8 @@ func dateparseFilter(f Filter) (filterStep, error) {
 				break
 			}
 		}
-		// Go reads a fraction after seconds that the layout lacks, which .NET refuses.
-		if err != nil || t.Nanosecond() != 0 || l.hasZone && !zoneValid(value, t) {
+		// Go reads a fraction after seconds that the layout lacks and the year 0, which .NET refuses.
+		if err != nil || t.Nanosecond() != 0 || l.hasYear && t.Year() < 1 || l.hasZone && !zoneValid(value, t) {
 			return "", errNoMatch
 		}
 		t, ok := fillDate(l, t, now)

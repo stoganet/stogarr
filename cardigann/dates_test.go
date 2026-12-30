@@ -156,6 +156,7 @@ func TestDateparseFilterRunErrors(t *testing.T) {
 		{"zone over 14 hours", "yyyy-MM-dd HH:mm zzz", "2026-03-01 14:05 +24:00", time.Time{}},
 		{"zone minutes over 59", "yyyy-MM-dd HH:mm zzz", "2026-03-01 14:05 +00:60", time.Time{}},
 		{"zone minutes over 59 without a colon", "yyyy-MM-dd HH:mm zzz", "2026-03-01 14:05 -0160", time.Time{}},
+		{"year 0", "yyyy-MM-dd HH:mm", "0000-03-01 14:05", time.Time{}},
 		{"day out of range", "dd-MM-yyyy HH:mm", "32-03-2026 14:05", time.Time{}},
 		{"leap day in a year without one", "MM/dd", "02/29", time.Time{}},
 		{"leap day passed in a year without one", "MM/dd", "02/29", time.Date(2025, 3, 10, 12, 0, 0, 0, time.UTC)},
