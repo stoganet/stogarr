@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"text/template"
@@ -88,7 +89,7 @@ func parseTemplate(text string, s scope, escape bool) (*definitionTemplate, erro
 		},
 		"escape": func(v any) string { return url.QueryEscape(fmt.Sprint(v)) },
 	}
-	t, err := template.New("").Funcs(funcs).Option("missingkey=error").Parse(text)
+	t, err := template.New("").Funcs(funcs).Option("missingkey=error").Parse(rewriteTemplate(text))
 	if err != nil {
 		return nil, fmt.Errorf("template %q: %w", text, err)
 	}
@@ -103,6 +104,22 @@ func parseTemplate(text string, s scope, escape bool) (*definitionTemplate, erro
 		escapeActions(t.Root)
 	}
 	return &definitionTemplate{text: text, t: t}, nil
+}
+
+var (
+	templateAction  = regexp.MustCompile(`(?s){{.*?}}`)
+	oddConfigName   = regexp.MustCompile(`\.Config\.(\d[\w-]*|[\w-]*-[\w-]*)`)
+	backslashString = regexp.MustCompile("\"([^\"`]*\\\\[^\"`]*)\"")
+)
+
+// rewriteTemplate makes Jackett syntax Go can't parse readable: .Config.cat-id becomes
+// (index .Config "cat-id"), and "[\s]+" a raw string, as Jackett reads it.
+// Like Jackett's regexes, it doesn't parse strings; no definition needs it.
+func rewriteTemplate(text string) string {
+	return templateAction.ReplaceAllStringFunc(text, func(a string) string {
+		a = oddConfigName.ReplaceAllString(a, `(index .Config "$1")`)
+		return backslashString.ReplaceAllString(a, "`$1`")
+	})
 }
 
 // execute fills in the template with v, as built by baseValues and the caller.
@@ -290,9 +307,9 @@ func (c *checker) command(cmd *parse.CommandNode, inRange bool, want kind) error
 		}
 		// Jackett reads their values as text and takes a list as empty, so a list is refused.
 		for _, a := range args {
-			if f, ok := a.(*parse.FieldNode); ok {
-				if list, _ := c.lookup(f.Ident); list {
-					return fmt.Errorf("%s is a list", f)
+			if id, ok := fieldName(a); ok {
+				if list, _ := c.lookup(id); list {
+					return fmt.Errorf("%s is a list", nameText(id))
 				}
 			}
 		}
@@ -332,21 +349,23 @@ func (c *checker) operands(args []parse.Node, inRange, literals bool, want kind)
 }
 
 func (c *checker) operand(n parse.Node, inRange bool, want kind) error {
-	switch n := n.(type) {
-	case *parse.FieldNode:
+	if id, ok := fieldName(n); ok {
+		name := nameText(id)
 		if inRange {
-			return fmt.Errorf("%s inside range is not allowed", n)
+			return fmt.Errorf("%s inside range is not allowed", name)
 		}
-		list, ok := c.lookup(n.Ident)
+		list, ok := c.lookup(id)
 		switch {
 		case !ok:
-			return fmt.Errorf("unknown name %s", n)
+			return fmt.Errorf("unknown name %s", name)
 		case list && want == textKind:
-			return fmt.Errorf("%s is a list", n)
+			return fmt.Errorf("%s is a list", name)
 		case !list && want == listKind:
-			return fmt.Errorf("%s is not a list", n)
+			return fmt.Errorf("%s is not a list", name)
 		}
 		return nil
+	}
+	switch n := n.(type) {
 	case *parse.VariableNode:
 		// The parser already refuses undeclared variables, and $ alone would print every value.
 		if n.Ident[0] == "$" || len(n.Ident) > 1 {
@@ -369,6 +388,31 @@ func (c *checker) operand(n parse.Node, inRange bool, want kind) error {
 	default:
 		return fmt.Errorf("%s is not allowed", n)
 	}
+}
+
+// fieldName gives the name n reads: .Config.x, or (index .Config "x") from rewriteTemplate.
+func fieldName(n parse.Node) ([]string, bool) {
+	switch n := n.(type) {
+	case *parse.FieldNode:
+		return n.Ident, true
+	case *parse.PipeNode:
+		if len(n.Decl) > 0 || len(n.Cmds) != 1 || len(n.Cmds[0].Args) != 3 {
+			return nil, false
+		}
+		args := n.Cmds[0].Args
+		fn, isFn := args[0].(*parse.IdentifierNode)
+		config, isField := args[1].(*parse.FieldNode)
+		key, isString := args[2].(*parse.StringNode)
+		if isFn && isField && isString && fn.Ident == "index" && slices.Equal(config.Ident, []string{"Config"}) {
+			return []string{"Config", key.Text}, true
+		}
+	}
+	return nil, false
+}
+
+// nameText writes a name as the definition does, such as .Config.cat-id.
+func nameText(id []string) string {
+	return "." + strings.Join(id, ".")
 }
 
 // lookup reports whether the name id exists in the scope, and whether it holds a list.

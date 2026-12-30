@@ -49,42 +49,6 @@ var knownFailures = map[string]bool{
 	"swarmazon-api.yml": true,
 	"tormac.yml":        true,
 
-	// Setting names Go templates can't read, such as .Config.cat-id or .Config.2facode.
-	"52bt.yml":            true,
-	"animelayer.yml":      true,
-	"animetorrentsro.yml": true,
-	"animetosho-xyz.yml":  true,
-	"carpt.yml":           true,
-	"crabpt.yml":          true,
-	"cyanbug.yml":         true,
-	"hdclone.yml":         true,
-	"hdfans.yml":          true,
-	"hdvideo.yml":         true,
-	"hhanclub.yml":        true,
-	"kelu.yml":            true,
-	"longpt.yml":          true,
-	"magnetcat.yml":       true,
-	"ncore.yml":           true,
-	"njtupt.yml":          true,
-	"oshenpt.yml":         true,
-	"phoenixproject.yml":  true,
-	"ptcafe.yml":          true,
-	"ptgtk.yml":           true,
-	"ptlgs.yml":           true,
-	"railgunpt.yml":       true,
-	"sbpt.yml":            true,
-	"sewerpt.yml":         true,
-	"soulvoice.yml":       true,
-	"sukebeinyaasi.yml":   true,
-	"wintersakura.yml":    true,
-	"xingtan.yml":         true,
-
-	// A backslash in a template string, such as "\s+", which Jackett reads as written.
-	"btdirectory.yml": true,
-	"mypornclub.yml":  true,
-	"nyaasi.yml":      true, // also has hyphenated setting names
-	"teamhd.yml":      true,
-
 	// A template nested inside a template string.
 	"97d.yml": true,
 
