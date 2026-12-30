@@ -75,6 +75,8 @@ func TestTextFilters(t *testing.T) {
 		{name: "htmldecode keeps link parameters", filter: Filter{Name: "htmldecode"}, value: "?a=1&region=eu&param=2&copy=3&amp;notify=4", want: "?a=1&region=eu&param=2&copy=3&notify=4"},
 		{name: "htmldecode needs the whole name", filter: Filter{Name: "htmldecode"}, value: "&copy2020; &#65x;", want: "&copy2020; &#65x;"},
 		{name: "htmldecode a semicolon", filter: Filter{Name: "htmldecode"}, value: "a&semi;b&#59;", want: "a;b;"},
+		{name: "htmldecode keeps bad numbers", filter: Filter{Name: "htmldecode"}, value: "&#x; &#xD800; &#x110000; &#4294967361; &#xG;", want: "&#x; &#xD800; &#x110000; &#4294967361; &#xG;"},
+		{name: "htmldecode numbers as written", filter: Filter{Name: "htmldecode"}, value: "&#0;&#150;", want: "\x00\u0096"},
 		{name: "htmldecode numbers", filter: Filter{Name: "htmldecode"}, value: "&#233;&#xE9;&#XE9;&#xe9;&#128512;", want: "éééé😀"},
 		{name: "htmldecode keeps bad UTF-8", filter: Filter{Name: "htmldecode"}, value: "a\xff&amp;", want: "a\xff&"},
 	}

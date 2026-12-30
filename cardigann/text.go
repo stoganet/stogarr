@@ -250,6 +250,15 @@ func htmlDecode(s string) string {
 		}
 		entity := s[:n+2]
 		s = s[n+2:]
+		if num, ok := strings.CutPrefix(entity[1:n+1], "#"); ok {
+			// Go reads numbers HTML 5's way, turning bad ones into U+FFFD; .NET keeps them.
+			if r, ok := htmlNumber(num); ok {
+				b.WriteRune(r)
+			} else {
+				b.WriteString(entity)
+			}
+			continue
+		}
 		// A decoding that leaves the ';' read only part of the name, as in "&copy2020;".
 		if text := html.UnescapeString(entity); text != html.UnescapeString(entity[:n+1])+";" {
 			b.WriteString(text)
@@ -259,6 +268,20 @@ func htmlDecode(s string) string {
 	}
 	b.WriteString(s)
 	return b.String()
+}
+
+// htmlNumber reads the number of a "&#…;" entity: decimal, or hex after 'x' or 'X'. It must be
+// a Unicode scalar value.
+func htmlNumber(num string) (rune, bool) {
+	base := 10
+	if num != "" && (num[0] == 'x' || num[0] == 'X') {
+		num, base = num[1:], 16
+	}
+	v, err := strconv.ParseUint(num, base, 32)
+	if err != nil || v > unicode.MaxRune || !utf8.ValidRune(rune(v)) {
+		return 0, false
+	}
+	return rune(v), true
 }
 
 // fileNameReplacer replaces the characters Jackett can't have in a file name on Linux, where most
