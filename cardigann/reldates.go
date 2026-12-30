@@ -92,3 +92,89 @@ func timeUnit(unit string) (time.Duration, bool) {
 	}
 	return 0, false
 }
+
+var errFuzzyTime = errors.New("date can't be read")
+
+// maxUnixTime is the last second of the year 9999.
+const maxUnixTime = 253402300799
+
+var (
+	agoWord = regexp.MustCompile(`(?i)\bago`)
+	// Sites and definitions can run the day word into the time, as in "Today03:27:27".
+	dayWord   = regexp.MustCompile(`(?i)\b(today|yesterday),?(?: at\b)?`)
+	weekdayAt = regexp.MustCompile(`(?i)\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday) at\b`)
+)
+
+// fuzzyTime reads a date in the forms Jackett's FromUnknown knows and definitions send:
+// a Unix timestamp, "now", a time ago, or a time on today, yesterday or a weekday,
+// such as "Yesterday, 22:47" or "Friday at 05:11". A time alone is today.
+func fuzzyTime(s string, now time.Time) (time.Time, error) {
+	s = strings.Join(strings.Fields(s), " ")
+	switch {
+	case s != "" && strings.Trim(s, "0123456789") == "":
+		n, err := strconv.ParseInt(s, 10, 64)
+		// RFC 3339 can't write a year after 9999, which a timestamp in milliseconds gives.
+		if err != nil || n > maxUnixTime {
+			return time.Time{}, errFuzzyTime
+		}
+		return time.Unix(n, 0).In(now.Location()), nil
+	case strings.Contains(strings.ToLower(s), "now"):
+		return now, nil
+	case agoWord.MatchString(s):
+		return timeAgo(s, now)
+	}
+	daysBack, weekday, hasDay := 0, -1, true
+	if m := dayWord.FindStringSubmatchIndex(s); m != nil {
+		if strings.EqualFold(s[m[2]:m[3]], "yesterday") {
+			daysBack = 1
+		}
+		s = s[:m[0]] + s[m[1]:]
+	} else if m := weekdayAt.FindStringSubmatchIndex(s); m != nil {
+		weekday = weekdayIndex(s[m[2]:m[3]])
+		s = s[:m[0]] + s[m[1]:]
+	} else {
+		hasDay = false
+	}
+	var clock time.Time // midnight UTC, for a day without a time
+	if s = strings.TrimSpace(s); s != "" || !hasDay {
+		var ok bool
+		if clock, ok = clockTime(s); !ok {
+			return time.Time{}, errFuzzyTime
+		}
+	}
+	// The day in the time's own zone, as dateparse takes it.
+	today := now.In(clock.Location())
+	if weekday >= 0 {
+		daysBack = (int(today.Weekday()) - weekday + 7) % 7
+	}
+	return time.Date(today.Year(), today.Month(), today.Day()-daysBack,
+		clock.Hour(), clock.Minute(), clock.Second(), 0, clock.Location()), nil
+}
+
+// weekdayIndex gives the time.Weekday number of an English weekday name in any case.
+func weekdayIndex(name string) int {
+	for d := time.Sunday; d <= time.Saturday; d++ {
+		if strings.EqualFold(name, d.String()) {
+			return int(d)
+		}
+	}
+	return -1
+}
+
+// clockLayouts are the times of day definitions send, such as "14:22", "09:29:21",
+// "6:00 AM" and "12:25am", each with or without a zone such as "+08:00".
+var clockLayouts = []string{
+	"15:04", "15:04:05", "3:04 PM", "3:04PM",
+	"15:04 -07:00", "15:04:05 -07:00", "3:04 PM -07:00", "3:04PM -07:00",
+}
+
+// clockTime reads a time of day, in UTC unless it has a zone.
+func clockTime(s string) (time.Time, bool) {
+	s = asciiUpper(s)
+	for _, layout := range clockLayouts {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t, !zoneTooLarge(t)
+		}
+	}
+	return time.Time{}, false
+}

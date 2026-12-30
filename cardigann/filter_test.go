@@ -105,6 +105,7 @@ func TestCompileFilters(t *testing.T) {
 		{name: "querystring decodes a replacement character", filters: []Filter{{Name: "querystring", Args: Args{"name"}}}, value: "?name=%EF%BF%BD", want: "\uFFFD"},
 		{name: "dateparse after append", filters: []Filter{{Name: "append", Args: Args{" +08:00"}}, {Name: "dateparse", Args: Args{"yyyy-MM-dd HH:mm zzz"}}}, value: "2026-03-01 14:05", want: "2026-03-01T14:05:00+08:00"},
 		{name: "timeago", filters: []Filter{{Name: "timeago"}}, value: "2 hours ago", want: "2026-03-05T10:00:00Z"},
+		{name: "fuzzytime", filters: []Filter{{Name: "fuzzytime"}}, value: "Yesterday 22:47", want: "2026-03-04T22:47:00Z"},
 		{name: "timeparse", filters: []Filter{{Name: "timeparse", Args: Args{"HH:mm zzz"}}}, value: "09:30 +08:00", want: "2026-03-05T09:30:00+08:00"},
 		{name: "querystring with brackets", filters: []Filter{{Name: "querystring", Args: Args{"categories[]"}}}, value: "?categories%5B%5D=7", want: "7"},
 		{name: "prepend text", filters: []Filter{{Name: "prepend", Args: Args{"x "}}}, value: "a", want: "x a"},

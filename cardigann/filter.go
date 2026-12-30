@@ -87,6 +87,8 @@ func compileFilter(f Filter, s scope, enc siteEncoding) (filterStep, error) {
 		return dateparseFilter(f)
 	case "timeago":
 		return relDateFilter(f, timeAgo)
+	case "fuzzytime":
+		return relDateFilter(f, fuzzyTime)
 	case "split":
 		return splitFilter(f)
 	case "trim":
