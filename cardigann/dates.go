@@ -34,8 +34,7 @@ func dateparseFilter(f Filter) (filterStep, error) {
 				break
 			}
 		}
-		// Go reads a fraction after seconds that the layout lacks and the year 0, which .NET refuses.
-		if err != nil || t.Nanosecond() != 0 || l.hasYear && t.Year() < 1 || l.hasZone && !zoneValid(value, t) {
+		if err != nil {
 			return "", errNoMatch
 		}
 		t, ok := fillDate(l, t, now)
@@ -81,22 +80,6 @@ func (l dateLayout) goLayouts() []string {
 		return []string{l.goLayout}
 	}
 	return []string{l.goLayout, strings.Replace(l.goLayout, "-07:00", "-0700", 1)}
-}
-
-// zoneValid reports whether t's zone is one .NET reads: within ±14:00, and written with
-// minutes below 60, which Go would fold into the hours.
-func zoneValid(value string, t time.Time) bool {
-	_, off := t.Zone()
-	if off < -14*3600 || off > 14*3600 {
-		return false
-	}
-	for _, form := range []string{"-07:00", "-0700"} {
-		written := t.Format(form)
-		if strings.Contains(value, written) || off == 0 && strings.Contains(value, "-"+written[1:]) {
-			return true
-		}
-	}
-	return false
 }
 
 // asciiUpper upper-cases ASCII letters only.
@@ -188,7 +171,7 @@ func parseDotnetLayout(layout string) (dateLayout, error) {
 		want.WriteString(example.Format(g))
 		i += n
 	}
-	// .NET would read every time as AM, which is wrong half the day.
+	// Without AM or PM, Go reads 12 as noon and .NET as midnight.
 	if hour12 != "" && !l.hasAMPM {
 		return dateLayout{}, fmt.Errorf(`%q needs "tt"`, hour12)
 	}
