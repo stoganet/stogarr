@@ -1,0 +1,119 @@
+package cardigann
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestTextFilters(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		filter Filter
+		value  string
+		want   string
+	}{
+		{name: "split", filter: Filter{Name: "split", Args: Args{"|", "1"}}, value: "a|b|c", want: "b"},
+		{name: "split first", filter: Filter{Name: "split", Args: Args{"/", "0"}}, value: "a/b", want: "a"},
+		{name: "split from the end", filter: Filter{Name: "split", Args: Args{"=", "-1"}}, value: "a=b=c", want: "c"},
+		{name: "split from the end to the first", filter: Filter{Name: "split", Args: Args{"|", "-3"}}, value: "a|b|c", want: "a"},
+		{name: "split without the separator", filter: Filter{Name: "split", Args: Args{"|", "0"}}, value: "abc", want: "abc"},
+		{name: "split empty part", filter: Filter{Name: "split", Args: Args{"|", "1"}}, value: "a||b", want: ""},
+		{name: "split on a letter", filter: Filter{Name: "split", Args: Args{"b", "0"}}, value: "12 Gb", want: "12 G"},
+		{name: "split on a non-ASCII character", filter: Filter{Name: "split", Args: Args{"é", "1"}}, value: "aéb", want: "b"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			chain, err := compileFilters(testPath, []Filter{tt.filter}, testScope())
+			if err != nil {
+				t.Fatalf("compileFilters() error = %v", err)
+			}
+			got, err := chain.run(tt.value, testValues(), testNow())
+			if err != nil {
+				t.Fatalf("run() error = %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("run() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSplitDoesNotAllocate(t *testing.T) {
+	step, err := splitFilter(Filter{Name: "split", Args: Args{"|", "-2"}})
+	if err != nil {
+		t.Fatalf("splitFilter() error = %v", err)
+	}
+	value := strings.Repeat("|", 1<<16)
+	// A list of parts would cost far more than the value on a reply made of separators.
+	var got string
+	n := testing.AllocsPerRun(10, func() { got, err = step(value, nil, testNow()) })
+	if err != nil || got != "" {
+		t.Fatalf("step() = %q, %v, want an empty part", got, err)
+	}
+	if n != 0 {
+		t.Errorf("split allocated %v times, want 0", n)
+	}
+}
+
+func TestTextFiltersReject(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		filter Filter
+		want   string
+	}{
+		{name: "split with one argument", filter: Filter{Name: "split", Args: Args{"|"}}, want: "split: needs 2 arguments, got 1"},
+		{name: "split with three arguments", filter: Filter{Name: "split", Args: Args{"|", "0", "1"}}, want: "split: needs 2 arguments, got 3"},
+		{name: "split on nothing", filter: Filter{Name: "split", Args: Args{"", "0"}}, want: "split: separator must be one character"},
+		{name: "split on two characters", filter: Filter{Name: "split", Args: Args{"ab", "0"}}, want: "split: separator must be one character"},
+		{name: "split at a word", filter: Filter{Name: "split", Args: Args{"|", "x"}}, want: `split: position "x" is not a whole number`},
+		{name: "split at a fraction", filter: Filter{Name: "split", Args: Args{"|", "1.5"}}, want: `split: position "1.5" is not a whole number`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := compileFilters(testPath, []Filter{tt.filter}, testScope())
+			if err == nil {
+				t.Fatal("compileFilters() error = nil")
+			}
+			if want := testPath + "[0] " + tt.want; !strings.Contains(err.Error(), want) {
+				t.Errorf("compileFilters() error = %v, want it to mention %q", err, want)
+			}
+		})
+	}
+}
+
+func TestTextFilterRunErrors(t *testing.T) {
+	t.Parallel()
+	const secret = "0123456789abcdef"
+	tests := []struct {
+		name   string
+		filter Filter
+		value  string
+		want   string
+	}{
+		{name: "split past the end", filter: Filter{Name: "split", Args: Args{"|", "2"}}, value: "a|" + secret, want: "split: position 2 out of range for 2 parts"},
+		{name: "split before the start", filter: Filter{Name: "split", Args: Args{"|", "-3"}}, value: "a|" + secret, want: "split: position -3 out of range for 2 parts"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			chain, err := compileFilters(testPath, []Filter{tt.filter}, testScope())
+			if err != nil {
+				t.Fatalf("compileFilters() error = %v", err)
+			}
+			_, err = chain.run(tt.value, testValues(), testNow())
+			if err == nil {
+				t.Fatal("run() error = nil")
+			}
+			if want := "filter " + testPath + "[0] " + tt.want; !strings.Contains(err.Error(), want) {
+				t.Errorf("run() error = %v, want it to mention %q", err, want)
+			}
+			if strings.Contains(err.Error(), secret) {
+				t.Errorf("run() error = %v, contains the value", err)
+			}
+		})
+	}
+}

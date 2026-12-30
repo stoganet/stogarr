@@ -84,6 +84,8 @@ func compileFilter(f Filter, s scope) (filterStep, error) {
 		return querystringFilter(f)
 	case "dateparse", "timeparse":
 		return dateparseFilter(f)
+	case "split":
+		return splitFilter(f)
 	}
 	return nil, nil
 }

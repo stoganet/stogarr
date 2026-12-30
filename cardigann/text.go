@@ -1,0 +1,43 @@
+package cardigann
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// splitFilter splits the value on one character and keeps the part at a position.
+// A negative position counts from the end.
+func splitFilter(f Filter) (filterStep, error) {
+	if err := wantArgs(f, 2); err != nil {
+		return nil, err
+	}
+	sep := f.Args[0]
+	// Jackett splits on the first character only, which a longer separator wouldn't expect.
+	if utf8.RuneCountInString(sep) != 1 {
+		return nil, errors.New("separator must be one character")
+	}
+	pos, err := strconv.Atoi(f.Args[1])
+	if err != nil {
+		return nil, fmt.Errorf("position %q is not a whole number", f.Args[1])
+	}
+	// The parts are walked, not listed, because a reply of separators would make millions of them.
+	return func(value string, _ map[string]any, _ time.Time) (string, error) {
+		n := strings.Count(value, sep) + 1
+		i := pos
+		if i < 0 {
+			i += n
+		}
+		if i < 0 || i >= n {
+			return "", fmt.Errorf("position %d out of range for %d parts", pos, n)
+		}
+		for range i {
+			_, value, _ = strings.Cut(value, sep)
+		}
+		part, _, _ := strings.Cut(value, sep)
+		return part, nil
+	}, nil
+}
