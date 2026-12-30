@@ -50,10 +50,6 @@ func compileFilters(path string, filters []Filter, s scope, enc siteEncoding) (f
 			errs = append(errs, fmt.Errorf("%s[%d] %s: %w", path, i, f.Name, err))
 			continue
 		}
-		// A filter that isn't built yet has no step and is skipped.
-		if step == nil {
-			continue
-		}
 		chain = append(chain, func(value string, v map[string]any, now time.Time) (string, error) {
 			out, err := step(value, v, now)
 			if err == nil && len(out) > maxFilterValue {
@@ -85,6 +81,10 @@ func compileFilter(f Filter, s scope, enc siteEncoding) (filterStep, error) {
 		return querystringFilter(f)
 	case "dateparse", "timeparse":
 		return dateparseFilter(f)
+	case "timeago":
+		return relDateFilter(f, timeAgo)
+	case "fuzzytime":
+		return relDateFilter(f, fuzzyTime)
 	case "split":
 		return splitFilter(f)
 	case "trim":
@@ -106,7 +106,7 @@ func compileFilter(f Filter, s scope, enc siteEncoding) (filterStep, error) {
 	case "htmldecode":
 		return plainFilter(f, htmlDecode)
 	}
-	return nil, nil
+	return nil, errors.New("unknown filter")
 }
 
 func wantArgs(f Filter, n int) error {

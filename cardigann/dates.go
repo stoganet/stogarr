@@ -37,8 +37,7 @@ func dateparseFilter(f Filter) (filterStep, error) {
 		if err != nil {
 			return "", errNoMatch
 		}
-		// RFC 3339 can't write a zone of a day or more, which Go reads from "+24:00".
-		if _, off := t.Zone(); off <= -24*3600 || off >= 24*3600 {
+		if zoneTooLarge(t) {
 			return "", errNoMatch
 		}
 		t, ok := fillDate(l, t, now)
@@ -47,6 +46,13 @@ func dateparseFilter(f Filter) (filterStep, error) {
 		}
 		return t.Format(time.RFC3339), nil
 	}, nil
+}
+
+// zoneTooLarge reports a zone of a day or more, which Go reads from "+24:00" but
+// RFC 3339 can't write.
+func zoneTooLarge(t time.Time) bool {
+	_, off := t.Zone()
+	return off <= -24*3600 || off >= 24*3600
 }
 
 // fillDate gives t the parts of the date its layout leaves out, taken from now. It reports

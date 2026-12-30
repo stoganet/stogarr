@@ -104,6 +104,8 @@ func TestCompileFilters(t *testing.T) {
 		{name: "querystring decodes around a bad escape", filters: []Filter{{Name: "querystring", Args: Args{"name"}}}, value: "?name=a%zz%20b", want: "a%zz b"},
 		{name: "querystring decodes a replacement character", filters: []Filter{{Name: "querystring", Args: Args{"name"}}}, value: "?name=%EF%BF%BD", want: "\uFFFD"},
 		{name: "dateparse after append", filters: []Filter{{Name: "append", Args: Args{" +08:00"}}, {Name: "dateparse", Args: Args{"yyyy-MM-dd HH:mm zzz"}}}, value: "2026-03-01 14:05", want: "2026-03-01T14:05:00+08:00"},
+		{name: "timeago", filters: []Filter{{Name: "timeago"}}, value: "2 hours ago", want: "2026-03-05T10:00:00Z"},
+		{name: "fuzzytime", filters: []Filter{{Name: "fuzzytime"}}, value: "Yesterday 22:47", want: "2026-03-04T22:47:00Z"},
 		{name: "timeparse", filters: []Filter{{Name: "timeparse", Args: Args{"HH:mm zzz"}}}, value: "09:30 +08:00", want: "2026-03-05T09:30:00+08:00"},
 		{name: "querystring with brackets", filters: []Filter{{Name: "querystring", Args: Args{"categories[]"}}}, value: "?categories%5B%5D=7", want: "7"},
 		{name: "prepend text", filters: []Filter{{Name: "prepend", Args: Args{"x "}}}, value: "a", want: "x a"},
@@ -112,7 +114,6 @@ func TestCompileFilters(t *testing.T) {
 		{name: "replace with a template", filters: []Filter{{Name: "replace", Args: Args{"/", "{{ .Config.sitelink }}"}}}, value: "/torrent", want: "https://example.org/torrent"},
 		{name: "replace with nothing", filters: []Filter{{Name: "replace", Args: Args{"https://via.placeholder.com/90x135", ""}}}, value: "https://via.placeholder.com/90x135", want: ""},
 		{name: "prepend template", filters: []Filter{{Name: "prepend", Args: Args{"{{ .Config.sitelink }}"}}}, value: "torrent/1", want: "https://example.org/torrent/1"},
-		{name: "unknown name skipped", filters: []Filter{{Name: "nope"}, {Name: "append", Args: Args{"!"}}}, value: "a", want: "a!"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -148,6 +149,7 @@ func TestCompileFiltersRejects(t *testing.T) {
 		{name: "replace with a bad template", filters: []Filter{{Name: "replace", Args: Args{"a", "{{ .Nope }}"}}}, want: []string{testPath + "[0] replace: ", ".Nope"}},
 		{name: "dateparse with a bad layout", filters: []Filter{{Name: "dateparse", Args: Args{"yyyy-MM-dd K"}}}, want: []string{testPath + `[0] dateparse: unknown token "K"`}},
 		{name: "timeparse without a layout", filters: []Filter{{Name: "timeparse"}}, want: []string{testPath + "[0] timeparse: needs 1 argument, got 0"}},
+		{name: "timeago with an argument", filters: []Filter{{Name: "timeago", Args: Args{"x"}}}, want: []string{testPath + "[0] timeago: takes no arguments, got 1"}},
 		{name: "re_replace with one argument", filters: []Filter{{Name: "re_replace", Args: Args{"a"}}}, want: []string{testPath + "[0] re_replace: needs 2 arguments, got 1"}},
 		{name: "re_replace with three arguments", filters: []Filter{{Name: "re_replace", Args: Args{"a", "b", "c"}}}, want: []string{testPath + "[0] re_replace: needs 2 arguments, got 3"}},
 		{name: "re_replace with a bad regex", filters: []Filter{{Name: "re_replace", Args: Args{"(", "b"}}}, want: []string{testPath + "[0] re_replace: regex"}},
@@ -162,6 +164,7 @@ func TestCompileFiltersRejects(t *testing.T) {
 		{name: "querystring without argument", filters: []Filter{{Name: "querystring"}}, want: []string{testPath + "[0] querystring: needs 1 argument, got 0"}},
 		{name: "querystring with two arguments", filters: []Filter{{Name: "querystring", Args: Args{"a", "b"}}}, want: []string{testPath + "[0] querystring: needs 1 argument, got 2"}},
 		{name: "append with a bad template", filters: []Filter{{Name: "append", Args: Args{"{{ .Nope }}"}}}, want: []string{testPath + "[0] append: ", ".Nope"}},
+		{name: "unknown filter", filters: []Filter{{Name: "nope"}}, want: []string{testPath + "[0] nope: unknown filter"}},
 		{name: "every error", filters: []Filter{{Name: "append"}, {Name: "append", Args: Args{"ok"}}, {Name: "append"}}, want: []string{testPath + "[0] append", "\n" + testPath + "[2] append"}},
 	}
 	for _, tt := range tests {
@@ -226,6 +229,7 @@ func TestFilterRunErrors(t *testing.T) {
 	}{
 		{name: "querystring without a query", filter: Filter{Name: "querystring", Args: Args{"cat"}}, value: "download.php/" + secret, want: "filter " + testPath + "[0] querystring: link has no query"},
 		{name: "querystring keeps a name without value as written", filter: Filter{Name: "querystring", Args: Args{"a b"}}, value: "?a+b&x=" + secret, want: `filter ` + testPath + `[0] querystring: parameter "a b" not found`},
+		{name: "timeago with an unknown unit", filter: Filter{Name: "timeago"}, value: "2 " + secret, want: "filter " + testPath + "[0] timeago: time ago has an unknown unit"},
 		{name: "querystring without the parameter", filter: Filter{Name: "querystring", Args: Args{"cat"}}, value: "download.php?passkey=" + secret + "#cat=5", want: "filter " + testPath + `[0] querystring: parameter "cat" not found`},
 	}
 	for _, tt := range tests {
