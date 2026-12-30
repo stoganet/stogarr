@@ -29,49 +29,49 @@ func dateparseFilter(f Filter) (filterStep, error) {
 			value = asciiUpper(value)
 		}
 		var t time.Time
-		zoneForm := "-07:00"
-		for i, goLayout := range layouts {
+		for _, goLayout := range layouts {
 			if t, err = time.ParseInLocation(goLayout, value, time.UTC); err == nil {
-				if i > 0 {
-					zoneForm = "-0700"
-				}
 				break
 			}
 		}
 		// Go reads a fraction after seconds that the layout lacks, which .NET refuses.
-		if err != nil || t.Nanosecond() != 0 {
+		if err != nil || t.Nanosecond() != 0 || l.hasZone && !zoneValid(value, t) {
 			return "", errNoMatch
 		}
-		if l.hasZone && !zoneValid(value, t, zoneForm) {
+		t, ok := fillDate(l, t, now)
+		if !ok {
 			return "", errNoMatch
-		}
-		// The site's today, unlike Jackett, which takes the server's.
-		day := now.In(t.Location())
-		switch {
-		case !l.hasDate:
-			t = time.Date(day.Year(), day.Month(), day.Day(), t.Hour(), t.Minute(), t.Second(), 0, t.Location())
-		case !l.hasYear:
-			month, d, clock := t.Month(), t.Day(), t
-			build := func(year int) time.Time {
-				return time.Date(year, month, d, clock.Hour(), clock.Minute(), clock.Second(), 0, clock.Location())
-			}
-			t = build(day.Year())
-			// A 29 February this year lacks moves to 1 March, so compare the day before.
-			ahead := t
-			if t.Month() != month {
-				ahead = t.AddDate(0, 0, -1)
-			}
-			// More than a day ahead is last year; the margin allows for a fast site clock.
-			if ahead.After(now.Add(24 * time.Hour)) {
-				t = build(day.Year() - 1)
-			}
-			// 29 February moved to 1 March, so the chosen year doesn't have the date.
-			if t.Month() != month || t.Day() != d {
-				return "", errNoMatch
-			}
 		}
 		return t.Format(time.RFC3339), nil
 	}, nil
+}
+
+// fillDate gives t the parts of the date its layout leaves out, taken from now. It reports
+// false for 29 February in a year that doesn't have it.
+func fillDate(l dateLayout, t, now time.Time) (time.Time, bool) {
+	// The site's today, unlike Jackett, which takes the server's.
+	day := now.In(t.Location())
+	build := func(year int, month time.Month, d int) time.Time {
+		return time.Date(year, month, d, t.Hour(), t.Minute(), t.Second(), 0, t.Location())
+	}
+	switch {
+	case !l.hasDate:
+		return build(day.Year(), day.Month(), day.Day()), true
+	case !l.hasYear:
+		month, d := t.Month(), t.Day()
+		out := build(day.Year(), month, d)
+		// A 29 February this year lacks moves to 1 March, so compare the day before.
+		ahead := out
+		if out.Month() != month {
+			ahead = out.AddDate(0, 0, -1)
+		}
+		// More than a day ahead is last year; the margin allows for a fast site clock.
+		if ahead.After(now.Add(24 * time.Hour)) {
+			out = build(day.Year()-1, month, d)
+		}
+		return out, out.Month() == month && out.Day() == d
+	}
+	return t, true
 }
 
 // goLayouts gives the Go layouts to try. .NET reads a zone with or without the colon,
@@ -85,13 +85,18 @@ func (l dateLayout) goLayouts() []string {
 
 // zoneValid reports whether t's zone is one .NET reads: within ±14:00, and written with
 // minutes below 60, which Go would fold into the hours.
-func zoneValid(value string, t time.Time, form string) bool {
+func zoneValid(value string, t time.Time) bool {
 	_, off := t.Zone()
 	if off < -14*3600 || off > 14*3600 {
 		return false
 	}
-	written := t.Format(form)
-	return strings.Contains(value, written) || off == 0 && strings.Contains(value, "-"+written[1:])
+	for _, form := range []string{"-07:00", "-0700"} {
+		written := t.Format(form)
+		if strings.Contains(value, written) || off == 0 && strings.Contains(value, "-"+written[1:]) {
+			return true
+		}
+	}
+	return false
 }
 
 // asciiUpper upper-cases ASCII letters only.
@@ -124,8 +129,7 @@ func parseDotnetLayout(layout string) (dateLayout, error) {
 	var b strings.Builder
 	var want strings.Builder
 	example := time.Date(2009, 3, 7, 21, 4, 8, 0, time.FixedZone("", 5*3600+1800))
-	afterSeconds := false
-	oneDigit := "" // a token just before that takes 1 or 2 digits
+	prev := "" // the token just read, or empty after literal text
 	seen := map[string]bool{}
 	for i := 0; i < len(layout); {
 		c := layout[i]
@@ -136,11 +140,10 @@ func parseDotnetLayout(layout string) (dateLayout, error) {
 				return dateLayout{}, fmt.Errorf("literal %q can't be read", string(r))
 			}
 			// Go reads these after seconds as a fraction.
-			if afterSeconds && (r == '.' || r == ',') {
+			if prev != "" && prev[0] == 's' && (r == '.' || r == ',') {
 				return dateLayout{}, fmt.Errorf("literal %q after seconds can't be read", string(r))
 			}
-			afterSeconds = false
-			oneDigit = ""
+			prev = ""
 			b.WriteString(layout[i : i+size])
 			want.WriteString(layout[i : i+size])
 			i += size
@@ -156,12 +159,8 @@ func parseDotnetLayout(layout string) (dateLayout, error) {
 			return dateLayout{}, err
 		}
 		// Go and .NET both read up to 2 digits for it, so it would take the next number's digit.
-		if oneDigit != "" && isNumber(token) {
-			return dateLayout{}, fmt.Errorf("%q after %q can't be read", token, oneDigit)
-		}
-		oneDigit = ""
-		if n == 1 && isNumber(token) {
-			oneDigit = token
+		if len(prev) == 1 && isNumber(prev) && isNumber(token) {
+			return dateLayout{}, fmt.Errorf("%q after %q can't be read", token, prev)
 		}
 		field := dateField(token)
 		// Go keeps the last of a repeated field; .NET checks they agree.
@@ -180,13 +179,13 @@ func parseDotnetLayout(layout string) (dateLayout, error) {
 		case "AM or PM":
 			l.hasAMPM = true
 		}
-		afterSeconds = c == 's'
+		prev = token
 		b.WriteString(g)
 		want.WriteString(example.Format(g))
 		i += n
 	}
 	l.goLayout = b.String()
-	// Adjacent parts can merge into another Go token, such as "M" and "s" into "15".
+	// Adjacent parts can merge into another Go token, such as "_" and "d" into "_2".
 	if example.Format(l.goLayout) != want.String() {
 		return dateLayout{}, errors.New("layout can't be translated to Go")
 	}
