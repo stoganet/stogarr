@@ -34,7 +34,8 @@ func dateparseFilter(f Filter) (filterStep, error) {
 				break
 			}
 		}
-		if err != nil {
+		// Go reads a fraction after seconds that the layout lacks, which .NET refuses.
+		if err != nil || t.Nanosecond() != 0 {
 			return "", errNoMatch
 		}
 		// The site's today, unlike Jackett, which takes the server's.

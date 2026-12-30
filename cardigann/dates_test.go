@@ -141,6 +141,8 @@ func TestDateparseFilterRunErrors(t *testing.T) {
 		now    time.Time
 	}{
 		{"no match", "dd-MM-yyyy HH:mm", "yesterday " + secret, time.Time{}},
+		{"fraction the layout doesn't have", "yyyy-MM-dd HH:mm:ss", "2026-03-01 14:05:09.123", time.Time{}},
+		{"fraction after a comma", "yyyy-MM-dd HH:mm:ss", "2026-03-01 14:05:09,5", time.Time{}},
 		{"empty", "dd-MM-yyyy HH:mm", "", time.Time{}},
 		{"invalid UTF-8", "dd-MM-yyyy HH:mm", "01-03-2026 \xff" + secret, time.Time{}},
 		{"very long", "dd-MM-yyyy HH:mm", strings.Repeat("1", 1<<20) + secret, time.Time{}},
