@@ -21,6 +21,13 @@ func TestTextFilters(t *testing.T) {
 		{name: "split empty part", filter: Filter{Name: "split", Args: Args{"|", "1"}}, value: "a||b", want: ""},
 		{name: "split on a letter", filter: Filter{Name: "split", Args: Args{"b", "0"}}, value: "12 Gb", want: "12 G"},
 		{name: "split on a non-ASCII character", filter: Filter{Name: "split", Args: Args{"é", "1"}}, value: "aéb", want: "b"},
+		{name: "trim", filter: Filter{Name: "trim"}, value: " \t\na b\r\n ", want: "a b"},
+		{name: "trim Unicode spaces", filter: Filter{Name: "trim"}, value: "\u00a0\u0085a\u3000\u2029", want: "a"},
+		{name: "trim keeps a zero-width space", filter: Filter{Name: "trim"}, value: "\u200ba", want: "\u200ba"},
+		{name: "trim a character", filter: Filter{Name: "trim", Args: Args{"x"}}, value: "xxaxbxx", want: "axb"},
+		{name: "trim quotes", filter: Filter{Name: "trim", Args: Args{`"`}}, value: `"a"`, want: "a"},
+		{name: "trim a character keeps spaces", filter: Filter{Name: "trim", Args: Args{"."}}, value: " .a. ", want: " .a. "},
+		{name: "trim a non-ASCII character", filter: Filter{Name: "trim", Args: Args{"é"}}, value: "éaé", want: "a"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -70,6 +77,9 @@ func TestTextFiltersReject(t *testing.T) {
 		{name: "split on two characters", filter: Filter{Name: "split", Args: Args{"ab", "0"}}, want: "split: separator must be one character"},
 		{name: "split at a word", filter: Filter{Name: "split", Args: Args{"|", "x"}}, want: `split: position "x" is not a whole number`},
 		{name: "split at a fraction", filter: Filter{Name: "split", Args: Args{"|", "1.5"}}, want: `split: position "1.5" is not a whole number`},
+		{name: "trim with two arguments", filter: Filter{Name: "trim", Args: Args{"a", "b"}}, want: "trim: needs 0 or 1 argument, got 2"},
+		{name: "trim nothing", filter: Filter{Name: "trim", Args: Args{""}}, want: "trim: argument must be one character"},
+		{name: "trim two characters", filter: Filter{Name: "trim", Args: Args{"ab"}}, want: "trim: argument must be one character"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

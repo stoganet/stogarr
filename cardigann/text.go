@@ -9,6 +9,27 @@ import (
 	"unicode/utf8"
 )
 
+// trimFilter takes white space, or every copy of its one character, off both ends of the value.
+func trimFilter(f Filter) (filterStep, error) {
+	if len(f.Args) > 1 {
+		return nil, fmt.Errorf("needs 0 or 1 argument, got %d", len(f.Args))
+	}
+	if len(f.Args) == 0 {
+		// Go's white space is the same set as .NET's Char.IsWhiteSpace, which Jackett trims.
+		return func(value string, _ map[string]any, _ time.Time) (string, error) {
+			return strings.TrimSpace(value), nil
+		}, nil
+	}
+	cut := f.Args[0]
+	// Jackett trims the first character only, which a longer argument wouldn't expect.
+	if utf8.RuneCountInString(cut) != 1 {
+		return nil, errors.New("argument must be one character")
+	}
+	return func(value string, _ map[string]any, _ time.Time) (string, error) {
+		return strings.Trim(value, cut), nil
+	}, nil
+}
+
 // splitFilter splits the value on one character and keeps the part at a position.
 // A negative position counts from the end.
 func splitFilter(f Filter) (filterStep, error) {
