@@ -25,24 +25,10 @@ func TestJackettDefinitions(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read %s: %v", f, err)
 		}
-		name := filepath.Base(f)
-		_, err = Parse(data)
-		switch {
-		case err != nil && knownFailures[name]:
+		if _, err := Parse(data); err != nil {
 			failed++
-			t.Logf("cannot read %s, a known failure: %v", name, err)
-		case err != nil:
-			failed++
-			t.Errorf("cannot read %s: %v", name, err)
-		case knownFailures[name]:
-			t.Errorf("%s now loads, remove it from knownFailures", name)
+			t.Errorf("cannot read %s: %v", filepath.Base(f), err)
 		}
 	}
 	t.Logf("read %d of %d definitions", len(files)-failed, len(files))
-}
-
-// knownFailures are definitions the engine does not read.
-var knownFailures = map[string]bool{
-	// A field that reads its own value, which Jackett fails on too.
-	"redstartorrent.yml": true,
 }
