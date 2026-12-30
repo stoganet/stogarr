@@ -49,6 +49,9 @@ func testValues() map[string]any {
 
 const searchPath = `torrents/browse/list{{ if .Categories }}/categories/{{ join .Categories "," }}{{ else }}{{ end }}{{ if or .Config.freeleech .Config.exclude_scene }}/facets/tags:{{ else }}{{ end }}{{ if .Config.freeleech }}FREELEECH{{ else }}{{ end }}{{ if and .Config.freeleech .Config.exclude_scene }},{{ else }}{{ end }}{{ if .Config.exclude_scene }}nonscene{{ else }}{{ end }}/{{ if .Query.IMDBID }}imdbID/{{ .Query.IMDBID }}/{{ else }}exact/1/query/{{ .Keywords }}/{{ end }}{{ if .Keywords }}{{ else }}newfilter/2/{{ end }}orderby/{{ .Config.sort }}/order/{{ .Config.type }}`
 
+// nestedCategories is 97d's category input: one category, or 0_0 for none or several.
+const nestedCategories = `{{ if eq "x{{ join .Categories "," }}" "x" }}0_0{{ else }}{{ end }}{{ if eq "x{{ join .Categories "," }}" "x{{ join .Categories "" }}" }}{{ join .Categories "," }}{{ else }}0_0{{ end }}`
+
 func TestTemplateExecute(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -124,6 +127,9 @@ func TestTemplateExecute(t *testing.T) {
 		{name: "backslash in a regex", text: `{{ re_replace .Keywords "[\s]+" "+" }}`, want: "the+matrix"},
 		{name: "today year", text: "{{ .Today.Year }}", want: "2026"},
 		{name: "today year in January is last year", text: "{{ .Today.Year }}", set: map[string]any{"Today": map[string]any{"Year": todayYear(time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC))}}, want: "2025"},
+		{name: "nested template without categories", text: nestedCategories, set: map[string]any{"Categories": []string{}}, want: "0_0"},
+		{name: "nested template with one category", text: nestedCategories, set: map[string]any{"Categories": []string{"1_2"}}, want: "1_2"},
+		{name: "nested template with two categories", text: nestedCategories, want: "0_0"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -216,6 +222,8 @@ func TestParseTemplateRejects(t *testing.T) {
 		{name: "if on a range index in brackets", text: "{{ range $i, $e := .Categories }}{{ if ($i) }}a{{ end }}{{ end }}", want: "can only be printed"},
 		{name: "eq on true or false", text: `{{ if eq (eq .Keywords "x") "true" }}a{{ end }}`, want: "does not give text"},
 		{name: "join separator not literal", text: `{{ join .Categories .Keywords }}`, want: "join"},
+		{name: "nested template printing a list", text: `{{ if eq "x{{ .Categories }}" "x" }}a{{ end }}`, want: "is a list"},
+		{name: "nested template giving true or false", text: `{{ if eq "x{{ eq .Keywords "a" }}" "x" }}a{{ end }}`, want: "does not give text"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -290,6 +298,10 @@ func TestRewriteTemplate(t *testing.T) {
 		{"backslash string with a backquote kept", "{{ re_replace .Keywords \"\\s`\" \"\" }}", "{{ re_replace .Keywords \"\\s`\" \"\" }}"},
 		{"raw string kept", "{{ re_replace .Keywords `\\s` \"\" }}", "{{ re_replace .Keywords `\\s` \"\" }}"},
 		{"action without an end", "{{ .Config.cat-id", "{{ .Config.cat-id"},
+		{"nested template", `{{ if eq "x{{ join .Categories "," }}" "x" }}a{{ end }}`, `{{ if eq (print "x" (join .Categories ",")) "x" }}a{{ end }}`},
+		{"two nested templates", `{{ if eq "x{{ join .Categories "," }}" "x{{ join .Categories "" }}" }}a{{ end }}`, `{{ if eq (print "x" (join .Categories ",")) (print "x" (join .Categories "")) }}a{{ end }}`},
+		{"nested name rewritten", `{{ if eq "x{{ .Config.cat-id }}" "x" }}a{{ end }}`, `{{ if eq (print "x" ((index .Config "cat-id"))) "x" }}a{{ end }}`},
+		{"quoted template outside an action kept", `{"q":"{{ .Keywords }}"}`, `{"q":"{{ .Keywords }}"}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

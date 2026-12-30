@@ -107,16 +107,20 @@ func parseTemplate(text string, s scope, escape bool) (*definitionTemplate, erro
 }
 
 var (
-	templateAction  = regexp.MustCompile(`(?s){{.*?}}`)
+	// An action may hold one level of nested actions.
+	templateAction  = regexp.MustCompile(`(?s){{(?:{{.*?}}|.)*?}}`)
+	nestedTemplate  = regexp.MustCompile(`(?s)"([^"{]*){{\s*(.*?)\s*}}"`)
 	oddConfigName   = regexp.MustCompile(`\.Config\.(\d[\w-]*|[\w-]*-[\w-]*)`)
 	backslashString = regexp.MustCompile("\"([^\"`]*\\\\[^\"`]*)\"")
 )
 
-// rewriteTemplate makes Jackett syntax Go can't parse readable: .Config.cat-id becomes
-// (index .Config "cat-id"), and "[\s]+" a raw string, as Jackett reads it.
-// Like Jackett's regexes, it doesn't parse strings; no definition needs it.
+// rewriteTemplate makes Jackett syntax Go can't parse readable: "x{{ join .Categories "," }}"
+// becomes (print "x" (join .Categories ",")), .Config.cat-id becomes
+// (index .Config "cat-id"), and "[\s]+" a raw string.
+// Like Jackett, it uses regexes, not a parser.
 func rewriteTemplate(text string) string {
 	return templateAction.ReplaceAllStringFunc(text, func(a string) string {
+		a = nestedTemplate.ReplaceAllString(a, `(print "$1" ($2))`)
 		a = oddConfigName.ReplaceAllString(a, `(index .Config "$1")`)
 		return backslashString.ReplaceAllString(a, "`$1`")
 	})
@@ -282,7 +286,7 @@ func (c *checker) command(cmd *parse.CommandNode, inRange bool, want kind) error
 		if want != anyKind {
 			return fmt.Errorf("%s does not give %s", cmd, want)
 		}
-	case "join":
+	case "join", "print":
 		if want == listKind {
 			return fmt.Errorf("%s does not give a list", cmd)
 		}
@@ -325,6 +329,9 @@ func (c *checker) command(cmd *parse.CommandNode, inRange bool, want kind) error
 			return fmt.Errorf("%s: join needs a value and a quoted separator", cmd)
 		}
 		return c.operand(args[0], inRange, listKind)
+	case "print":
+		// From rewriteTemplate's nested actions.
+		return c.operands(args, inRange, true, textKind)
 	default: // re_replace
 		if len(args) != 3 || !isString(args[1]) || !isString(args[2]) {
 			return fmt.Errorf("%s: re_replace needs a value, a quoted regex and a quoted replacement", cmd)

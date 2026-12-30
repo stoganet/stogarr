@@ -43,10 +43,6 @@ func TestJackettDefinitions(t *testing.T) {
 
 // knownFailures are definitions the engine does not read.
 var knownFailures = map[string]bool{
-	// A template nested inside a template string, which Jackett runs only
-	// because it evaluates join before if.
-	"97d.yml": true,
-
 	// A field that reads its own value, which Jackett fails on too.
 	"redstartorrent.yml": true,
 }
