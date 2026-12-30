@@ -74,8 +74,9 @@ func (d *Definition) checkTemplates() error {
 	fields := search
 	fields.results = map[string]bool{}
 	for _, f := range s.Fields {
-		c.selector("search.fields."+f.Name, &f.Selector, fields)
+		// A field may read its own name, which is empty until the field is set.
 		fields.results[strings.Split(f.Name, "|")[0]] = true
+		c.selector("search.fields."+f.Name, &f.Selector, fields)
 	}
 
 	if dl := d.Download; dl != nil {

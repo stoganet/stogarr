@@ -14,6 +14,9 @@ var testSettings = []Setting{
 	{Name: "sort", Type: "select"},
 	{Name: "type", Type: "select"},
 	{Name: "tags", Type: "multi-select"},
+	{Name: "cat-id", Type: "select"},
+	{Name: "2facode", Type: "text"},
+	{Name: "sub-tags", Type: "multi-select"},
 }
 
 func testScope() scope {
@@ -34,6 +37,9 @@ func testValues() map[string]any {
 		"sort":          "added",
 		"type":          "desc",
 		"tags":          []string{"a", "b"},
+		"cat-id":        "5 6",
+		"2facode":       "123456",
+		"sub-tags":      []string{"x", "y"},
 	}, "https://example.org/", time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC))
 	v["Query"] = queryValues(map[string]any{"Q": "the matrix"})
 	v["Keywords"] = "the matrix"
@@ -42,6 +48,9 @@ func testValues() map[string]any {
 }
 
 const searchPath = `torrents/browse/list{{ if .Categories }}/categories/{{ join .Categories "," }}{{ else }}{{ end }}{{ if or .Config.freeleech .Config.exclude_scene }}/facets/tags:{{ else }}{{ end }}{{ if .Config.freeleech }}FREELEECH{{ else }}{{ end }}{{ if and .Config.freeleech .Config.exclude_scene }},{{ else }}{{ end }}{{ if .Config.exclude_scene }}nonscene{{ else }}{{ end }}/{{ if .Query.IMDBID }}imdbID/{{ .Query.IMDBID }}/{{ else }}exact/1/query/{{ .Keywords }}/{{ end }}{{ if .Keywords }}{{ else }}newfilter/2/{{ end }}orderby/{{ .Config.sort }}/order/{{ .Config.type }}`
+
+// nestedCategories is 97d's category input: one category, or 0_0 for none or several.
+const nestedCategories = `{{ if eq "x{{ join .Categories "," }}" "x" }}0_0{{ else }}{{ end }}{{ if eq "x{{ join .Categories "," }}" "x{{ join .Categories "" }}" }}{{ join .Categories "," }}{{ else }}0_0{{ end }}`
 
 func TestTemplateExecute(t *testing.T) {
 	t.Parallel()
@@ -107,11 +116,20 @@ func TestTemplateExecute(t *testing.T) {
 		{name: "range over an unset multi-select", text: "[{{ range .Config.tags }}t={{ . }}&{{ end }}]", set: map[string]any{"Config": baseValues(testSettings, map[string]any{}, "", time.Time{})["Config"]}, want: "[]"},
 		{name: "calls in brackets", text: `{{ if and (eq .Query.IMDBID .False) (.Keywords) }}k{{ else }}i{{ end }}`, want: "k"},
 		{name: "re_replace", text: `{{ re_replace .Keywords "[^a-zA-Z0-9]+" "%" }}`, want: "the%matrix"},
-		{name: "re_replace group", text: `{{ re_replace .Keywords "(\\w+) (\\w+)" "$2 $1" }}`, want: "matrix the"},
-		{name: "re_replace .NET block name", text: `{{ re_replace .Keywords "\\p{IsCyrillic}+" "x" }}`, set: map[string]any{"Keywords": "a мир"}, want: "a x"},
+		{name: "re_replace group", text: `{{ re_replace .Keywords "(\w+) (\w+)" "$2 $1" }}`, want: "matrix the"},
+		{name: "re_replace .NET block name", text: `{{ re_replace .Keywords "\p{IsCyrillic}+" "x" }}`, set: map[string]any{"Keywords": "a мир"}, want: "a x"},
 		{name: "escape leaves literal text", text: "a b/{{ .Keywords }}", escape: true, want: "a b/the+matrix"},
+		{name: "hyphenated name", text: "{{ .Config.cat-id }}", want: "5 6"},
+		{name: "name starting with a digit", text: "{{ .Config.2facode }}", want: "123456"},
+		{name: "hyphenated name escaped", text: "c/{{ .Config.cat-id }}", escape: true, want: "c/5+6"},
+		{name: "hyphenated name in a condition", text: `{{ if eq .Config.cat-id "5 6" }}yes{{ else }}no{{ end }}`, want: "yes"},
+		{name: "hyphenated list", text: `{{ join .Config.sub-tags "," }}`, want: "x,y"},
+		{name: "backslash in a regex", text: `{{ re_replace .Keywords "[\s]+" "+" }}`, want: "the+matrix"},
 		{name: "today year", text: "{{ .Today.Year }}", want: "2026"},
 		{name: "today year in January is last year", text: "{{ .Today.Year }}", set: map[string]any{"Today": map[string]any{"Year": todayYear(time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC))}}, want: "2025"},
+		{name: "nested template without categories", text: nestedCategories, set: map[string]any{"Categories": []string{}}, want: "0_0"},
+		{name: "nested template with one category", text: nestedCategories, set: map[string]any{"Categories": []string{"1_2"}}, want: "1_2"},
+		{name: "nested template with two categories", text: nestedCategories, want: "0_0"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -155,7 +173,12 @@ func TestParseTemplateRejects(t *testing.T) {
 		want  string
 	}{
 		{name: "bad syntax", text: "{{ if .Keywords }}", want: "unexpected EOF"},
-		{name: "hyphenated name", text: "{{ .Config.cat-id }}", want: "bad character"},
+		{name: "unknown hyphenated setting", text: "{{ .Config.no-such }}", want: "unknown name .Config.no-such"},
+		{name: "hyphenated list printed", text: "{{ .Config.sub-tags }}", want: ".Config.sub-tags is a list"},
+		{name: "hyphenated list in or", text: "{{ if or .Config.sub-tags .Keywords }}a{{ end }}", want: ".Config.sub-tags is a list"},
+		{name: "hyphenated setting in login is allowed but query isn't", text: "{{ .Config.cat-id }}{{ .Query.Q }}", scope: login, want: ".Query.Q"},
+		{name: "index written out", text: `{{ index .Config "sort" }}`, want: "function index is not allowed"},
+		{name: "index on another value", text: `{{ (index .Query "Q") }}`, want: "is not allowed"},
 		{name: "unknown setting", text: "{{ .Config.nope }}", want: ".Config.nope"},
 		{name: "unknown name", text: "{{ .Nope }}", want: ".Nope"},
 		{name: "unknown query", text: "{{ .Query.Nope }}", want: ".Query.Nope"},
@@ -199,6 +222,8 @@ func TestParseTemplateRejects(t *testing.T) {
 		{name: "if on a range index in brackets", text: "{{ range $i, $e := .Categories }}{{ if ($i) }}a{{ end }}{{ end }}", want: "can only be printed"},
 		{name: "eq on true or false", text: `{{ if eq (eq .Keywords "x") "true" }}a{{ end }}`, want: "does not give text"},
 		{name: "join separator not literal", text: `{{ join .Categories .Keywords }}`, want: "join"},
+		{name: "nested template printing a list", text: `{{ if eq "x{{ .Categories }}" "x" }}a{{ end }}`, want: "is a list"},
+		{name: "nested template giving true or false", text: `{{ if eq "x{{ eq .Keywords "a" }}" "x" }}a{{ end }}`, want: "does not give text"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -229,6 +254,7 @@ func TestTemplateErrorHidesValues(t *testing.T) {
 		{name: "regex time-out after the first match", text: `{{ re_replace .Config.password "^a|(a+)+$" "x" }}`},
 		// The load check refuses this, so a wrong value type stands in for a check that misses a case.
 		{name: "range over text", text: "{{ range .Categories }}x{{ end }}", set: map[string]any{"Categories": "secret"}},
+		{name: "regex time-out on a hyphenated name", text: `{{ re_replace .Config.cat-id "(a+)+$" "x" }}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -239,6 +265,7 @@ func TestTemplateErrorHidesValues(t *testing.T) {
 			}
 			v := testValues()
 			v["Config"].(map[string]any)["password"] = strings.Repeat("a", 50_000) + "!secret"
+			v["Config"].(map[string]any)["cat-id"] = strings.Repeat("a", 50_000) + "!secret"
 			for k, x := range tt.set {
 				v[k] = x
 			}
@@ -248,6 +275,39 @@ func TestTemplateErrorHidesValues(t *testing.T) {
 			}
 			if strings.Contains(err.Error(), "secret") || strings.Contains(err.Error(), "aaaa") {
 				t.Errorf("execute() error contains a value: %.200s", err)
+			}
+		})
+	}
+}
+
+func TestRewriteTemplate(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		text string
+		want string
+	}{
+		{"no action", "browse/.Config.cat-id/", "browse/.Config.cat-id/"},
+		{"hyphenated name", "{{ .Config.cat-id }}", `{{ (index .Config "cat-id") }}`},
+		{"name starting with a digit", "{{ .Config.2facode }}", `{{ (index .Config "2facode") }}`},
+		{"name without spaces around it", "{{.Config.cat-id}}", `{{(index .Config "cat-id")}}`},
+		{"name in a condition", `{{ if eq .Config.cat-id "1" }}a{{ else }}b{{ end }}`, `{{ if eq (index .Config "cat-id") "1" }}a{{ else }}b{{ end }}`},
+		{"every action", "{{ .Config.cat-id }}-{{ .Config.filter-id }}", `{{ (index .Config "cat-id") }}-{{ (index .Config "filter-id") }}`},
+		{"names Go reads kept", "{{ .Config.sort }}{{ .Config.cat_id }}{{ .Result.title }}", "{{ .Config.sort }}{{ .Config.cat_id }}{{ .Result.title }}"},
+		{"backslash string made raw", `{{ re_replace .Keywords "[\s]+" "+" }}`, "{{ re_replace .Keywords `[\\s]+` \"+\" }}"},
+		{"backslash string with a backquote kept", "{{ re_replace .Keywords \"\\s`\" \"\" }}", "{{ re_replace .Keywords \"\\s`\" \"\" }}"},
+		{"raw string kept", "{{ re_replace .Keywords `\\s` \"\" }}", "{{ re_replace .Keywords `\\s` \"\" }}"},
+		{"action without an end", "{{ .Config.cat-id", "{{ .Config.cat-id"},
+		{"nested template", `{{ if eq "x{{ join .Categories "," }}" "x" }}a{{ end }}`, `{{ if eq (print "x" (join .Categories ",")) "x" }}a{{ end }}`},
+		{"two nested templates", `{{ if eq "x{{ join .Categories "," }}" "x{{ join .Categories "" }}" }}a{{ end }}`, `{{ if eq (print "x" (join .Categories ",")) (print "x" (join .Categories "")) }}a{{ end }}`},
+		{"nested name rewritten", `{{ if eq "x{{ .Config.cat-id }}" "x" }}a{{ end }}`, `{{ if eq (print "x" ((index .Config "cat-id"))) "x" }}a{{ end }}`},
+		{"quoted template outside an action kept", `{"q":"{{ .Keywords }}"}`, `{"q":"{{ .Keywords }}"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := rewriteTemplate(tt.text); got != tt.want {
+				t.Errorf("rewriteTemplate(%q) = %q, want %q", tt.text, got, tt.want)
 			}
 		})
 	}
