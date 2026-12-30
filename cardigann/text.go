@@ -30,6 +30,16 @@ func trimFilter(f Filter) (filterStep, error) {
 	}, nil
 }
 
+// plainFilter runs fn on the value, for filters without arguments.
+func plainFilter(f Filter, fn func(string) string) (filterStep, error) {
+	if err := wantArgs(f, 0); err != nil {
+		return nil, err
+	}
+	return func(value string, _ map[string]any, _ time.Time) (string, error) {
+		return fn(value), nil
+	}, nil
+}
+
 // splitFilter splits the value on one character and keeps the part at a position.
 // A negative position counts from the end.
 func splitFilter(f Filter) (filterStep, error) {

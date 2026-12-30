@@ -28,6 +28,10 @@ func TestTextFilters(t *testing.T) {
 		{name: "trim quotes", filter: Filter{Name: "trim", Args: Args{`"`}}, value: `"a"`, want: "a"},
 		{name: "trim a character keeps spaces", filter: Filter{Name: "trim", Args: Args{"."}}, value: " .a. ", want: " .a. "},
 		{name: "trim a non-ASCII character", filter: Filter{Name: "trim", Args: Args{"é"}}, value: "éaé", want: "a"},
+		{name: "tolower", filter: Filter{Name: "tolower"}, value: "The Movie 2026", want: "the movie 2026"},
+		{name: "tolower non-ASCII", filter: Filter{Name: "tolower"}, value: "ÄÖ ΣΑΣ Жук", want: "äö σασ жук"},
+		{name: "toupper", filter: Filter{Name: "toupper"}, value: "abcdef0123", want: "ABCDEF0123"},
+		{name: "toupper keeps sharp s", filter: Filter{Name: "toupper"}, value: "straße", want: "STRAßE"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -80,6 +84,8 @@ func TestTextFiltersReject(t *testing.T) {
 		{name: "trim with two arguments", filter: Filter{Name: "trim", Args: Args{"a", "b"}}, want: "trim: needs 0 or 1 argument, got 2"},
 		{name: "trim nothing", filter: Filter{Name: "trim", Args: Args{""}}, want: "trim: argument must be one character"},
 		{name: "trim two characters", filter: Filter{Name: "trim", Args: Args{"ab"}}, want: "trim: argument must be one character"},
+		{name: "tolower with an argument", filter: Filter{Name: "tolower", Args: Args{"a"}}, want: "tolower: takes no arguments, got 1"},
+		{name: "toupper with an argument", filter: Filter{Name: "toupper", Args: Args{"a"}}, want: "toupper: takes no arguments, got 1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

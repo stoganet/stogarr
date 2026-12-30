@@ -88,12 +88,19 @@ func compileFilter(f Filter, s scope) (filterStep, error) {
 		return splitFilter(f)
 	case "trim":
 		return trimFilter(f)
+	case "tolower":
+		return plainFilter(f, strings.ToLower)
+	case "toupper":
+		return plainFilter(f, strings.ToUpper)
 	}
 	return nil, nil
 }
 
 func wantArgs(f Filter, n int) error {
 	if len(f.Args) != n {
+		if n == 0 {
+			return fmt.Errorf("takes no arguments, got %d", len(f.Args))
+		}
 		word := "arguments"
 		if n == 1 {
 			word = "argument"
