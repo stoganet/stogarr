@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -20,17 +21,17 @@ const maxFilterValue = 16 << 20
 var errFilterTooLarge = fmt.Errorf("filter result larger than %d MiB", maxFilterValue>>20)
 
 // filterStep runs one prepared filter on value. v holds the template values,
-// for filters whose argument is a template.
-type filterStep func(value string, v map[string]any) (string, error)
+// for filters whose argument is a template, and now is the time dates are read at.
+type filterStep func(value string, v map[string]any, now time.Time) (string, error)
 
 // filterChain is a field's filters, run in order.
 type filterChain []filterStep
 
 // run passes value through every step in order and stops at the first error.
-func (c filterChain) run(value string, v map[string]any) (string, error) {
+func (c filterChain) run(value string, v map[string]any, now time.Time) (string, error) {
 	for _, step := range c {
 		var err error
-		if value, err = step(value, v); err != nil {
+		if value, err = step(value, v, now); err != nil {
 			return "", err
 		}
 	}
@@ -52,8 +53,8 @@ func compileFilters(path string, filters []Filter, s scope) (filterChain, error)
 		if step == nil {
 			continue
 		}
-		chain = append(chain, func(value string, v map[string]any) (string, error) {
-			out, err := step(value, v)
+		chain = append(chain, func(value string, v map[string]any, now time.Time) (string, error) {
+			out, err := step(value, v, now)
 			if err == nil && len(out) > maxFilterValue {
 				err = errFilterTooLarge
 			}
@@ -81,6 +82,8 @@ func compileFilter(f Filter, s scope) (filterStep, error) {
 		return validateFilter(f)
 	case "querystring":
 		return querystringFilter(f)
+	case "dateparse", "timeparse":
+		return dateparseFilter(f)
 	}
 	return nil, nil
 }
@@ -106,7 +109,7 @@ func appendFilter(f Filter, s scope) (filterStep, error) {
 		return nil, err
 	}
 	before := f.Name == "prepend"
-	return func(value string, v map[string]any) (string, error) {
+	return func(value string, v map[string]any, _ time.Time) (string, error) {
 		text, err := t.execute(v)
 		if err != nil {
 			return "", err
@@ -136,7 +139,7 @@ func replaceFilter(f Filter, s scope) (filterStep, error) {
 	if err != nil {
 		return nil, err
 	}
-	return func(value string, v map[string]any) (string, error) {
+	return func(value string, v map[string]any, _ time.Time) (string, error) {
 		text, err := to.execute(v)
 		if err != nil {
 			return "", err
@@ -165,7 +168,7 @@ func reReplaceFilter(f Filter, s scope) (filterStep, error) {
 	}
 	// Unlike replace, the result isn't limited before it is built, because a replacement can
 	// insert groups of any length. Only a bad definition makes it multiply the value.
-	return func(value string, v map[string]any) (string, error) {
+	return func(value string, v map[string]any, _ time.Time) (string, error) {
 		text, err := repl.execute(v)
 		if err != nil {
 			return "", err
@@ -195,7 +198,7 @@ func regexpFilter(f Filter) (filterStep, error) {
 	if !slices.Contains(re.GetGroupNumbers(), 1) {
 		return nil, errors.New("regex has no group 1")
 	}
-	return func(value string, _ map[string]any) (string, error) {
+	return func(value string, _ map[string]any, _ time.Time) (string, error) {
 		m, err := re.FindStringMatch(value)
 		switch {
 		case errors.Is(err, regexp2.ErrMatchTimeout):
@@ -226,7 +229,7 @@ func validateFilter(f Filter) (filterStep, error) {
 			allowed = append(allowed, w)
 		}
 	}
-	return func(value string, _ map[string]any) (string, error) {
+	return func(value string, _ map[string]any, _ time.Time) (string, error) {
 		in := map[string]bool{}
 		for _, w := range validateWords(value) {
 			in[w] = true
@@ -255,7 +258,7 @@ func querystringFilter(f Filter) (filterStep, error) {
 	}
 	name := f.Args[0]
 	// The errors never quote the link, because a link can hold a passkey.
-	return func(value string, _ map[string]any) (string, error) {
+	return func(value string, _ map[string]any, _ time.Time) (string, error) {
 		_, query, ok := strings.Cut(value, "?")
 		if !ok {
 			return "", errors.New("link has no query")
