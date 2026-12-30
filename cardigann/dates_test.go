@@ -203,6 +203,18 @@ func TestDateparseFilterRejects(t *testing.T) {
 	}
 }
 
+func TestParseDotnetLayoutLongLiteral(t *testing.T) {
+	t.Parallel()
+	start := time.Now()
+	if _, err := parseDotnetLayout("d" + strings.Repeat("_", 1<<18)); err != nil {
+		t.Fatalf("parseDotnetLayout() error = %v", err)
+	}
+	// A quadratic scan takes tens of seconds here, a linear one milliseconds.
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("parseDotnetLayout() took %v", d)
+	}
+}
+
 // FuzzParseDotnetLayout checks that every layout parseDotnetLayout accepts gives a Go layout
 // that reads back what it writes.
 func FuzzParseDotnetLayout(f *testing.F) {

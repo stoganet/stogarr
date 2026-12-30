@@ -129,11 +129,6 @@ func parseDotnetLayout(layout string) (dateLayout, error) {
 	seen := map[string]bool{}
 	for i := 0; i < len(layout); {
 		c := layout[i]
-		n := 1
-		for i+n < len(layout) && layout[i+n] == c {
-			n++
-		}
-		token := layout[i : i+n]
 		if !isASCIILetter(c) {
 			r, size := utf8.DecodeRuneInString(layout[i:])
 			// Go reads digits as layout; .NET escapes with the others.
@@ -151,6 +146,11 @@ func parseDotnetLayout(layout string) (dateLayout, error) {
 			i += size
 			continue
 		}
+		n := 1
+		for i+n < len(layout) && layout[i+n] == c {
+			n++
+		}
+		token := layout[i : i+n]
 		g, err := goToken(token)
 		if err != nil {
 			return dateLayout{}, err
