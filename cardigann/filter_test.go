@@ -114,7 +114,6 @@ func TestCompileFilters(t *testing.T) {
 		{name: "replace with a template", filters: []Filter{{Name: "replace", Args: Args{"/", "{{ .Config.sitelink }}"}}}, value: "/torrent", want: "https://example.org/torrent"},
 		{name: "replace with nothing", filters: []Filter{{Name: "replace", Args: Args{"https://via.placeholder.com/90x135", ""}}}, value: "https://via.placeholder.com/90x135", want: ""},
 		{name: "prepend template", filters: []Filter{{Name: "prepend", Args: Args{"{{ .Config.sitelink }}"}}}, value: "torrent/1", want: "https://example.org/torrent/1"},
-		{name: "unknown name skipped", filters: []Filter{{Name: "nope"}, {Name: "append", Args: Args{"!"}}}, value: "a", want: "a!"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -165,6 +164,7 @@ func TestCompileFiltersRejects(t *testing.T) {
 		{name: "querystring without argument", filters: []Filter{{Name: "querystring"}}, want: []string{testPath + "[0] querystring: needs 1 argument, got 0"}},
 		{name: "querystring with two arguments", filters: []Filter{{Name: "querystring", Args: Args{"a", "b"}}}, want: []string{testPath + "[0] querystring: needs 1 argument, got 2"}},
 		{name: "append with a bad template", filters: []Filter{{Name: "append", Args: Args{"{{ .Nope }}"}}}, want: []string{testPath + "[0] append: ", ".Nope"}},
+		{name: "unknown filter", filters: []Filter{{Name: "nope"}}, want: []string{testPath + "[0] nope: unknown filter"}},
 		{name: "every error", filters: []Filter{{Name: "append"}, {Name: "append", Args: Args{"ok"}}, {Name: "append"}}, want: []string{testPath + "[0] append", "\n" + testPath + "[2] append"}},
 	}
 	for _, tt := range tests {
