@@ -29,13 +29,20 @@ func dateparseFilter(f Filter) (filterStep, error) {
 			value = asciiUpper(value)
 		}
 		var t time.Time
-		for _, goLayout := range layouts {
+		zoneForm := "-07:00"
+		for i, goLayout := range layouts {
 			if t, err = time.ParseInLocation(goLayout, value, time.UTC); err == nil {
+				if i > 0 {
+					zoneForm = "-0700"
+				}
 				break
 			}
 		}
 		// Go reads a fraction after seconds that the layout lacks, which .NET refuses.
 		if err != nil || t.Nanosecond() != 0 {
+			return "", errNoMatch
+		}
+		if l.hasZone && !zoneValid(value, t, zoneForm) {
 			return "", errNoMatch
 		}
 		// The site's today, unlike Jackett, which takes the server's.
@@ -74,6 +81,17 @@ func (l dateLayout) goLayouts() []string {
 		return []string{l.goLayout}
 	}
 	return []string{l.goLayout, strings.Replace(l.goLayout, "-07:00", "-0700", 1)}
+}
+
+// zoneValid reports whether t's zone is one .NET reads: within ±14:00, and written with
+// minutes below 60, which Go would fold into the hours.
+func zoneValid(value string, t time.Time, form string) bool {
+	_, off := t.Zone()
+	if off < -14*3600 || off > 14*3600 {
+		return false
+	}
+	written := t.Format(form)
+	return strings.Contains(value, written) || off == 0 && strings.Contains(value, "-"+written[1:])
 }
 
 // asciiUpper upper-cases ASCII letters only.
