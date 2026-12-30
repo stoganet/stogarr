@@ -36,6 +36,11 @@ func TestTextFilters(t *testing.T) {
 		{name: "validfilename keeps other characters", filter: Filter{Name: "validfilename"}, value: `Movie: "Part" 2? <x>|*\`, want: `Movie: "Part" 2? <x>|*\`},
 		{name: "validfilename of nothing", filter: Filter{Name: "validfilename"}, value: "", want: "_"},
 		{name: "validfilename keeps bad UTF-8", filter: Filter{Name: "validfilename"}, value: "a\xff/", want: "a\xff_"},
+		{name: "diacritics", filter: Filter{Name: "diacritics", Args: Args{"replace"}}, value: "Amélie Ångström", want: "Amelie Angstrom"},
+		{name: "diacritics keeps letters without a base", filter: Filter{Name: "diacritics", Args: Args{"replace"}}, value: "ŠĐĆŽ - šđčćž", want: "SĐCZ - sđccz"},
+		{name: "diacritics on decomposed text", filter: Filter{Name: "diacritics", Args: Args{"replace"}}, value: "e\u0301", want: "e"},
+		{name: "diacritics keeps Hangul", filter: Filter{Name: "diacritics", Args: Args{"replace"}}, value: "한국", want: "한국"},
+		{name: "diacritics keeps spacing marks", filter: Filter{Name: "diacritics", Args: Args{"replace"}}, value: "कि", want: "कि"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -91,6 +96,8 @@ func TestTextFiltersReject(t *testing.T) {
 		{name: "tolower with an argument", filter: Filter{Name: "tolower", Args: Args{"a"}}, want: "tolower: takes no arguments, got 1"},
 		{name: "toupper with an argument", filter: Filter{Name: "toupper", Args: Args{"a"}}, want: "toupper: takes no arguments, got 1"},
 		{name: "validfilename with an argument", filter: Filter{Name: "validfilename", Args: Args{"_"}}, want: "validfilename: takes no arguments, got 1"},
+		{name: "diacritics without argument", filter: Filter{Name: "diacritics"}, want: "diacritics: needs 1 argument, got 0"},
+		{name: "diacritics with another argument", filter: Filter{Name: "diacritics", Args: Args{"remove"}}, want: `diacritics: argument must be "replace", got "remove"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

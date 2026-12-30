@@ -6,7 +6,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // trimFilter takes white space, or every copy of its one character, off both ends of the value.
@@ -37,6 +40,27 @@ func plainFilter(f Filter, fn func(string) string) (filterStep, error) {
 	}
 	return func(value string, _ map[string]any, _ time.Time) (string, error) {
 		return fn(value), nil
+	}, nil
+}
+
+// diacriticsFilter takes accents off letters, as Jackett does: it splits letters from their marks,
+// drops the marks, and joins what is left. Letters such as 'Đ' have no mark to drop.
+// Jackett checks UTF-16 halves and so keeps marks above U+FFFF; this drops them too.
+func diacriticsFilter(f Filter) (filterStep, error) {
+	if err := wantArgs(f, 1); err != nil {
+		return nil, err
+	}
+	if f.Args[0] != "replace" {
+		return nil, fmt.Errorf(`argument must be "replace", got %q`, f.Args[0])
+	}
+	return func(value string, _ map[string]any, _ time.Time) (string, error) {
+		bare := strings.Map(func(r rune) rune {
+			if unicode.Is(unicode.Mn, r) {
+				return -1
+			}
+			return r
+		}, norm.NFD.String(value))
+		return norm.NFC.String(bare), nil
 	}, nil
 }
 
