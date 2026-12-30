@@ -3,6 +3,7 @@ package cardigann
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestTextFilters(t *testing.T) {
@@ -10,6 +11,7 @@ func TestTextFilters(t *testing.T) {
 	tests := []struct {
 		name   string
 		filter Filter
+		enc    siteEncoding
 		value  string
 		want   string
 	}{
@@ -41,11 +43,26 @@ func TestTextFilters(t *testing.T) {
 		{name: "diacritics on decomposed text", filter: Filter{Name: "diacritics", Args: Args{"replace"}}, value: "e\u0301", want: "e"},
 		{name: "diacritics keeps Hangul", filter: Filter{Name: "diacritics", Args: Args{"replace"}}, value: "한국", want: "한국"},
 		{name: "diacritics keeps spacing marks", filter: Filter{Name: "diacritics", Args: Args{"replace"}}, value: "कि", want: "कि"},
+		{name: "urldecode", filter: Filter{Name: "urldecode"}, value: "a%20b+c%2B", want: "a b c+"},
+		{name: "urldecode UTF-8", filter: Filter{Name: "urldecode"}, value: "Fil%C3%A9", want: "Filé"},
+		{name: "urldecode lower-case hex", filter: Filter{Name: "urldecode"}, value: "%c3%a9", want: "é"},
+		{name: "urldecode a Latin-1 escape on a UTF-8 site", filter: Filter{Name: "urldecode"}, value: "Fil%E9", want: "Fil\uFFFD"},
+		{name: "urldecode keeps bad escapes", filter: Filter{Name: "urldecode"}, value: "100% a%zz %4", want: "100% a%zz %4"},
+		{name: "urldecode an escape at the end", filter: Filter{Name: "urldecode"}, value: "a%41", want: "aA"},
+		{name: "urldecode Latin-1", filter: Filter{Name: "urldecode"}, enc: encodingLatin1, value: "Fil%E9+2", want: "Filé 2"},
+		{name: "urldecode Latin-1 keeps its characters", filter: Filter{Name: "urldecode"}, enc: encodingLatin1, value: "é", want: "é"},
+		{name: "urldecode Latin-1 loses others", filter: Filter{Name: "urldecode"}, enc: encodingLatin1, value: "€%20", want: "? "},
+		{name: "urlencode", filter: Filter{Name: "urlencode"}, value: "a b&c=d/e", want: "a+b%26c%3Dd%2Fe"},
+		{name: "urlencode UTF-8", filter: Filter{Name: "urlencode"}, value: "Filé", want: "Fil%C3%A9"},
+		{name: "urlencode keeps safe characters", filter: Filter{Name: "urlencode"}, value: "aZ09-_.!*()", want: "aZ09-_.!*()"},
+		{name: "urlencode others", filter: Filter{Name: "urlencode"}, value: "~'+%", want: "%7E%27%2B%25"},
+		{name: "urlencode nothing", filter: Filter{Name: "urlencode"}, value: "", want: ""},
+		{name: "urlencode Latin-1", filter: Filter{Name: "urlencode"}, enc: encodingLatin1, value: "Filé €", want: "Fil%E9+%3F"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			chain, err := compileFilters(testPath, []Filter{tt.filter}, testScope())
+			chain, err := compileFilters(testPath, []Filter{tt.filter}, testScope(), tt.enc)
 			if err != nil {
 				t.Fatalf("compileFilters() error = %v", err)
 			}
@@ -57,6 +74,64 @@ func TestTextFilters(t *testing.T) {
 				t.Errorf("run() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestParseEncoding(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		want siteEncoding
+	}{
+		{name: "", want: encodingUTF8},
+		{name: "UTF-8", want: encodingUTF8},
+		{name: "utf-8", want: encodingUTF8},
+		{name: "ISO-8859-1", want: encodingLatin1},
+		{name: "iso-8859-1", want: encodingLatin1},
+		{name: "windows-1251", want: encodingOther},
+		{name: "utf8", want: encodingOther},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := parseEncoding(tt.name); got != tt.want {
+				t.Errorf("parseEncoding(%q) = %v, want %v", tt.name, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSiteEncoding(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		enc   siteEncoding
+		text  string
+		bytes string
+	}{
+		{name: "UTF-8", enc: encodingUTF8, text: "aé€", bytes: "a\xc3\xa9\xe2\x82\xac"},
+		{name: "Latin-1", enc: encodingLatin1, text: "aéÿ", bytes: "a\xe9\xff"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := string(tt.enc.encode(tt.text)); got != tt.bytes {
+				t.Errorf("encode(%q) = %q, want %q", tt.text, got, tt.bytes)
+			}
+			if got := tt.enc.decode([]byte(tt.bytes)); got != tt.text {
+				t.Errorf("decode(%q) = %q, want %q", tt.bytes, got, tt.text)
+			}
+		})
+	}
+}
+
+func TestSiteEncodingReplaces(t *testing.T) {
+	t.Parallel()
+	if got, want := string(encodingLatin1.encode("a€😀b")), "a??b"; got != want {
+		t.Errorf("Latin-1 encode() = %q, want %q", got, want)
+	}
+	if got, want := encodingUTF8.decode([]byte("a\xe9b")), "a\uFFFDb"; got != want {
+		t.Errorf("UTF-8 decode() = %q, want %q", got, want)
 	}
 }
 
@@ -77,11 +152,47 @@ func TestSplitDoesNotAllocate(t *testing.T) {
 	}
 }
 
+// FuzzURLEncode checks that urldecode gives back what urlencode made, on both encodings.
+func FuzzURLEncode(f *testing.F) {
+	for _, s := range []string{"a b&c", "Filé", "%2B+", "😀"} {
+		f.Add(s, false)
+	}
+	f.Fuzz(func(t *testing.T, s string, latin1 bool) {
+		enc, want := encodingUTF8, s
+		if latin1 {
+			enc, want = encodingLatin1, encodingLatin1.decode(encodingLatin1.encode(s))
+		}
+		if !utf8.ValidString(s) {
+			return
+		}
+		encode, err := urlencodeFilter(Filter{Name: "urlencode"}, enc)
+		if err != nil {
+			t.Fatalf("urlencodeFilter() error = %v", err)
+		}
+		decode, err := urldecodeFilter(Filter{Name: "urldecode"}, enc)
+		if err != nil {
+			t.Fatalf("urldecodeFilter() error = %v", err)
+		}
+		mid, err := encode(s, nil, testNow())
+		if err != nil {
+			t.Fatalf("urlencode(%q) error = %v", s, err)
+		}
+		got, err := decode(mid, nil, testNow())
+		if err != nil {
+			t.Fatalf("urldecode(%q) error = %v", mid, err)
+		}
+		if got != want {
+			t.Errorf("urldecode(urlencode(%q)) = %q, want %q", s, got, want)
+		}
+	})
+}
+
 func TestTextFiltersReject(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name   string
 		filter Filter
+		enc    siteEncoding
 		want   string
 	}{
 		{name: "split with one argument", filter: Filter{Name: "split", Args: Args{"|"}}, want: "split: needs 2 arguments, got 1"},
@@ -98,11 +209,15 @@ func TestTextFiltersReject(t *testing.T) {
 		{name: "validfilename with an argument", filter: Filter{Name: "validfilename", Args: Args{"_"}}, want: "validfilename: takes no arguments, got 1"},
 		{name: "diacritics without argument", filter: Filter{Name: "diacritics"}, want: "diacritics: needs 1 argument, got 0"},
 		{name: "diacritics with another argument", filter: Filter{Name: "diacritics", Args: Args{"remove"}}, want: `diacritics: argument must be "replace", got "remove"`},
+		{name: "urldecode with an argument", filter: Filter{Name: "urldecode", Args: Args{"a"}}, want: "urldecode: takes no arguments, got 1"},
+		{name: "urlencode with an argument", filter: Filter{Name: "urlencode", Args: Args{"a"}}, want: "urlencode: takes no arguments, got 1"},
+		{name: "urldecode on another encoding", filter: Filter{Name: "urldecode"}, enc: encodingOther, want: "urldecode: needs a UTF-8 or ISO-8859-1 site"},
+		{name: "urlencode on another encoding", filter: Filter{Name: "urlencode"}, enc: encodingOther, want: "urlencode: needs a UTF-8 or ISO-8859-1 site"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := compileFilters(testPath, []Filter{tt.filter}, testScope())
+			_, err := compileFilters(testPath, []Filter{tt.filter}, testScope(), tt.enc)
 			if err == nil {
 				t.Fatal("compileFilters() error = nil")
 			}
@@ -128,7 +243,7 @@ func TestTextFilterRunErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			chain, err := compileFilters(testPath, []Filter{tt.filter}, testScope())
+			chain, err := compileFilters(testPath, []Filter{tt.filter}, testScope(), encodingUTF8)
 			if err != nil {
 				t.Fatalf("compileFilters() error = %v", err)
 			}

@@ -1,6 +1,7 @@
 package cardigann
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strconv"
@@ -31,6 +32,126 @@ func trimFilter(f Filter) (filterStep, error) {
 	return func(value string, _ map[string]any, _ time.Time) (string, error) {
 		return strings.Trim(value, cut), nil
 	}, nil
+}
+
+// siteEncoding is the text encoding a site's pages use, as its definition names it.
+type siteEncoding int
+
+const (
+	encodingUTF8 siteEncoding = iota
+	encodingLatin1
+	encodingOther // one that can't be converted; filters that need the encoding refuse it
+)
+
+// parseEncoding reads a definition's encoding name. No name means UTF-8, as in Jackett.
+func parseEncoding(name string) siteEncoding {
+	switch {
+	case name == "", strings.EqualFold(name, "UTF-8"):
+		return encodingUTF8
+	case strings.EqualFold(name, "ISO-8859-1"):
+		return encodingLatin1
+	}
+	return encodingOther
+}
+
+// encode gives the bytes of s in e. In Latin-1 a character it lacks becomes '?', as in .NET.
+func (e siteEncoding) encode(s string) []byte {
+	if e != encodingLatin1 {
+		return []byte(s)
+	}
+	b := make([]byte, 0, len(s))
+	for _, r := range s {
+		if r > 0xFF {
+			r = '?'
+		}
+		b = append(b, byte(r))
+	}
+	return b
+}
+
+// decode reads b as text in e. In UTF-8 bad bytes become U+FFFD.
+func (e siteEncoding) decode(b []byte) string {
+	if e != encodingLatin1 {
+		return strings.ToValidUTF8(string(b), "\uFFFD")
+	}
+	var sb strings.Builder
+	sb.Grow(len(b))
+	for _, c := range b {
+		sb.WriteRune(rune(c))
+	}
+	return sb.String()
+}
+
+// wantConvertible refuses an encoding the URL filters can't convert text to and from.
+func wantConvertible(enc siteEncoding) error {
+	if enc == encodingOther {
+		return errors.New("needs a UTF-8 or ISO-8859-1 site")
+	}
+	return nil
+}
+
+// urldecodeFilter decodes %XX escapes and '+' in the value, as bytes in the site's encoding.
+func urldecodeFilter(f Filter, enc siteEncoding) (filterStep, error) {
+	if err := wantArgs(f, 0); err != nil {
+		return nil, err
+	}
+	if err := wantConvertible(enc); err != nil {
+		return nil, err
+	}
+	return func(value string, _ map[string]any, _ time.Time) (string, error) {
+		return enc.decode(urlDecodeBytes(enc.encode(value))), nil
+	}, nil
+}
+
+// urlDecodeBytes decodes b as .NET's WebUtility does: '+' becomes a space, %XX becomes its
+// byte, and a '%' without two hex digits after it is kept.
+func urlDecodeBytes(b []byte) []byte {
+	out := make([]byte, 0, len(b))
+	var x [1]byte
+	for i := 0; i < len(b); i++ {
+		c := b[i]
+		switch {
+		case c == '+':
+			c = ' '
+		case c == '%' && i+2 < len(b):
+			if _, err := hex.Decode(x[:], b[i+1:i+3]); err == nil {
+				c = x[0]
+				i += 2
+			}
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// urlencodeFilter escapes the value for a URL, as bytes in the site's encoding.
+func urlencodeFilter(f Filter, enc siteEncoding) (filterStep, error) {
+	if err := wantArgs(f, 0); err != nil {
+		return nil, err
+	}
+	if err := wantConvertible(enc); err != nil {
+		return nil, err
+	}
+	return func(value string, _ map[string]any, _ time.Time) (string, error) {
+		b := enc.encode(value)
+		out := make([]byte, 0, len(b))
+		for _, c := range b {
+			switch {
+			case isURLSafe(c):
+				out = append(out, c)
+			case c == ' ':
+				out = append(out, '+')
+			default:
+				out = append(out, '%', "0123456789ABCDEF"[c>>4], "0123456789ABCDEF"[c&15])
+			}
+		}
+		return string(out), nil
+	}, nil
+}
+
+// isURLSafe reports whether .NET's WebUtility keeps c as it is in a URL.
+func isURLSafe(c byte) bool {
+	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || strings.IndexByte("-_.!*()", c) >= 0
 }
 
 // plainFilter runs fn on the value, for filters without arguments.
