@@ -103,6 +103,8 @@ func compileFilter(f Filter, s scope, enc siteEncoding) (filterStep, error) {
 		return urlencodeFilter(f, enc)
 	case "base64decode":
 		return base64decodeFilter(f)
+	case "htmldecode":
+		return plainFilter(f, htmlDecode)
 	}
 	return nil, nil
 }

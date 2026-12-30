@@ -65,6 +65,16 @@ func TestTextFilters(t *testing.T) {
 		{name: "base64decode standard alphabet", filter: Filter{Name: "base64decode"}, value: "Pz8/", want: "???"},
 		{name: "base64decode nothing", filter: Filter{Name: "base64decode"}, value: "", want: ""},
 		{name: "base64decode bad UTF-8", filter: Filter{Name: "base64decode"}, value: "/w", want: "\uFFFD"},
+		{name: "htmldecode", filter: Filter{Name: "htmldecode"}, value: "AT&amp;T", want: "AT&T"},
+		{name: "htmldecode named", filter: Filter{Name: "htmldecode"}, value: "&lt;b&gt; &quot;x&quot; &apos;y&apos; &hellip;&Ccedil;", want: `<b> "x" 'y' …Ç`},
+		{name: "htmldecode once", filter: Filter{Name: "htmldecode"}, value: "&amp;amp;", want: "&amp;"},
+		{name: "htmldecode a lone ampersand", filter: Filter{Name: "htmldecode"}, value: "a & b &amp; c", want: "a & b & c"},
+		{name: "htmldecode starts again at an ampersand", filter: Filter{Name: "htmldecode"}, value: "&a&amp;", want: "&a&"},
+		{name: "htmldecode keeps link parameters", filter: Filter{Name: "htmldecode"}, value: "?a=1&region=eu&param=2&copy=3&amp;notify=4", want: "?a=1&region=eu&param=2&copy=3&notify=4"},
+		{name: "htmldecode needs the whole name", filter: Filter{Name: "htmldecode"}, value: "&copy2020; &#65x;", want: "&copy2020; &#65x;"},
+		{name: "htmldecode a semicolon", filter: Filter{Name: "htmldecode"}, value: "a&semi;b&#59;", want: "a;b;"},
+		{name: "htmldecode numbers", filter: Filter{Name: "htmldecode"}, value: "&#233;&#xE9;&#XE9;&#xe9;&#128512;", want: "éééé😀"},
+		{name: "htmldecode keeps bad UTF-8", filter: Filter{Name: "htmldecode"}, value: "a\xff&amp;", want: "a\xff&"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -221,6 +231,7 @@ func TestTextFiltersReject(t *testing.T) {
 		{name: "urldecode on another encoding", filter: Filter{Name: "urldecode"}, enc: encodingOther, want: "urldecode: needs a UTF-8 or ISO-8859-1 site"},
 		{name: "urlencode on another encoding", filter: Filter{Name: "urlencode"}, enc: encodingOther, want: "urlencode: needs a UTF-8 or ISO-8859-1 site"},
 		{name: "base64decode with an argument", filter: Filter{Name: "base64decode", Args: Args{"a"}}, want: "base64decode: takes no arguments, got 1"},
+		{name: "htmldecode with an argument", filter: Filter{Name: "htmldecode", Args: Args{"a"}}, want: "htmldecode: takes no arguments, got 1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

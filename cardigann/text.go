@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"html"
 	"strconv"
 	"strings"
 	"time"
@@ -214,6 +215,41 @@ func diacriticsFilter(f Filter) (filterStep, error) {
 		}, norm.NFD.String(value))
 		return norm.NFC.String(bare), nil
 	}, nil
+}
+
+// htmlDecode decodes the HTML entities in s that end with ';', as .NET's WebUtility.HtmlDecode
+// needs. html.UnescapeString alone also decodes old names without it, which would turn
+// "&region=" in a link into "®ion=".
+func htmlDecode(s string) string {
+	if !strings.Contains(s, "&") {
+		return s
+	}
+	var b strings.Builder
+	for {
+		i := strings.IndexByte(s, '&')
+		if i < 0 {
+			break
+		}
+		b.WriteString(s[:i])
+		s = s[i:]
+		// An entity ends at ';' before any other '&'.
+		n := strings.IndexAny(s[1:], ";&")
+		if n < 0 || s[1+n] != ';' {
+			b.WriteByte('&')
+			s = s[1:]
+			continue
+		}
+		entity := s[:n+2]
+		s = s[n+2:]
+		// A decoding that leaves the ';' read only part of the name, as in "&copy2020;".
+		if text := html.UnescapeString(entity); text != html.UnescapeString(entity[:n+1])+";" {
+			b.WriteString(text)
+		} else {
+			b.WriteString(entity)
+		}
+	}
+	b.WriteString(s)
+	return b.String()
 }
 
 // fileNameReplacer replaces the characters Jackett can't have in a file name on Linux, where most
