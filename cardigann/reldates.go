@@ -30,6 +30,9 @@ var (
 	errTimeAgoLong   = errors.New("time ago is too long")
 )
 
+// nowWord finds "now" as a word, so "unknown" isn't read as now.
+var nowWord = regexp.MustCompile(`(?i)\bnow\b`)
+
 // timeAgoPair finds each number and the unit after it, such as "5 minutes" or "2h".
 // Spaces include Unicode ones such as &nbsp;, as in .NET.
 var timeAgoPair = regexp.MustCompile(`([\d.]+)[\s\p{Z}]*([^\d\s\p{Z}.]+)`)
@@ -37,7 +40,7 @@ var timeAgoPair = regexp.MustCompile(`([\d.]+)[\s\p{Z}]*([^\d\s\p{Z}.]+)`)
 // timeAgo reads a time before now, such as "1 hour, 5 minutes ago", as Jackett's FromTimeAgo does.
 func timeAgo(s string, now time.Time) (time.Time, error) {
 	s = strings.ToLower(s)
-	if strings.Contains(s, "now") {
+	if nowWord.MatchString(s) {
 		return now, nil
 	}
 	s = strings.NewReplacer(",", "", "ago", "", "and", "").Replace(s)
@@ -95,14 +98,12 @@ func timeUnit(unit string) (time.Duration, bool) {
 
 var errFuzzyTime = errors.New("date can't be read")
 
-// maxUnixTime is the last second of the year 9999.
-const maxUnixTime = 253402300799
-
 var (
 	agoWord = regexp.MustCompile(`(?i)\bago`)
 	// Sites and definitions can run the day word into the time, as in "Today03:27:27".
-	dayWord   = regexp.MustCompile(`(?i)\b(today|yesterday),?(?: at\b)?`)
-	weekdayAt = regexp.MustCompile(`(?i)\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday) at\b`)
+	dayWord = regexp.MustCompile(`(?i)\b(today|yesterday),?(?: at\b)?`)
+	// The space after "at" makes a time follow, since fuzzyTime trims the value first.
+	weekdayAt = regexp.MustCompile(`(?i)\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday) at `)
 )
 
 // fuzzyTime reads a date in the forms Jackett's FromUnknown knows and definitions send:
@@ -113,12 +114,16 @@ func fuzzyTime(s string, now time.Time) (time.Time, error) {
 	switch {
 	case s != "" && strings.Trim(s, "0123456789") == "":
 		n, err := strconv.ParseInt(s, 10, 64)
-		// RFC 3339 can't write a year after 9999, which a timestamp in milliseconds gives.
-		if err != nil || n > maxUnixTime {
+		if err != nil {
 			return time.Time{}, errFuzzyTime
 		}
-		return time.Unix(n, 0).In(now.Location()), nil
-	case strings.Contains(strings.ToLower(s), "now"):
+		t := time.Unix(n, 0).In(now.Location())
+		// RFC 3339 can't write a year after 9999, which a timestamp in milliseconds gives.
+		if t.Year() > 9999 {
+			return time.Time{}, errFuzzyTime
+		}
+		return t, nil
+	case nowWord.MatchString(s):
 		return now, nil
 	case agoWord.MatchString(s):
 		return timeAgo(s, now)

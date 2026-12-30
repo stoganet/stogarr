@@ -39,6 +39,7 @@ func TestTimeAgo(t *testing.T) {
 		{"year is 365 days", "1 year", "2025-03-05T12:00:00Z"},
 		{"y", "1 y", "2025-03-05T12:00:00Z"},
 		{"now", "just now", "2026-03-05T12:00:00Z"},
+		{"now inside a word isn't now", "known 2 hours ago", "2026-03-05T10:00:00Z"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -68,6 +69,7 @@ func TestTimeAgoErrors(t *testing.T) {
 		{"bare point", ". days", "time ago has no number"},
 		{"two points", "1.2.3 days", "time ago has no number"},
 		{"unknown unit", "2 fortnights", "time ago has an unknown unit"},
+		{"unknown unit with now inside", "2 unknown ago", "time ago has an unknown unit"},
 		{"unknown unit after a known one", "2 days 3 fortnights", "time ago has an unknown unit"},
 		{"too long", "300 years", "time ago is too long"},
 		{"too long in total", "200 years 100 years", "time ago is too long"},
@@ -138,6 +140,8 @@ func TestFuzzyTimeErrors(t *testing.T) {
 		{"tomorrow", "Tomorrow 10:00", "date can't be read"},
 		{"hour out of range", "Today 25:00", "date can't be read"},
 		{"weekday without at", "Friday 05:11", "date can't be read"},
+		{"weekday without a time", "Friday at", "date can't be read"},
+		{"now inside a word", "unknown", "date can't be read"},
 		{"full date", "2026-03-01 14:05", "date can't be read"},
 		{"zone of 24 hours", "Today 14:22 +24:00", "date can't be read"},
 		{"timestamp too large", strings.Repeat("9", 30), "date can't be read"},
@@ -153,5 +157,14 @@ func TestFuzzyTimeErrors(t *testing.T) {
 				t.Errorf("fuzzyTime() error = %v, want %q", err, tt.want)
 			}
 		})
+	}
+}
+
+// The last second of 9999 in UTC is already 10000 east of it, which RFC 3339 can't write.
+func TestFuzzyTimeTimestampPast9999InZone(t *testing.T) {
+	t.Parallel()
+	now := testNow().In(time.FixedZone("", 3600))
+	if _, err := fuzzyTime("253402300799", now); err == nil || err.Error() != "date can't be read" {
+		t.Errorf("fuzzyTime() error = %v, want %q", err, "date can't be read")
 	}
 }
