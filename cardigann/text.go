@@ -1,6 +1,7 @@
 package cardigann
 
 import (
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -152,6 +153,36 @@ func urlencodeFilter(f Filter, enc siteEncoding) (filterStep, error) {
 // isURLSafe reports whether .NET's WebUtility keeps c as it is in a URL.
 func isURLSafe(c byte) bool {
 	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || strings.IndexByte("-_.!*()", c) >= 0
+}
+
+// base64URLAlphabet maps base64url's two characters to the standard ones, as .NET's
+// WebEncoders.Base64UrlDecode does before decoding.
+var base64URLAlphabet = strings.NewReplacer("-", "+", "_", "/")
+
+// base64decodeFilter decodes base64 in either alphabet, with or without padding, and reads
+// the bytes as UTF-8.
+func base64decodeFilter(f Filter) (filterStep, error) {
+	if err := wantArgs(f, 0); err != nil {
+		return nil, err
+	}
+	return func(value string, _ map[string]any, _ time.Time) (string, error) {
+		s := base64URLAlphabet.Replace(value)
+		// .NET adds the padding the length calls for, so a value already padded gets none.
+		switch len(s) % 4 {
+		case 1:
+			return "", errors.New("not base64")
+		case 2:
+			s += "=="
+		case 3:
+			s += "="
+		}
+		// Not wrapped, because base64 errors give where the value went wrong.
+		b, err := base64.StdEncoding.DecodeString(s)
+		if err != nil {
+			return "", errors.New("not base64")
+		}
+		return strings.ToValidUTF8(string(b), "\uFFFD"), nil
+	}, nil
 }
 
 // plainFilter runs fn on the value, for filters without arguments.

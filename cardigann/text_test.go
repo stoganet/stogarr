@@ -58,6 +58,13 @@ func TestTextFilters(t *testing.T) {
 		{name: "urlencode others", filter: Filter{Name: "urlencode"}, value: "~'+%", want: "%7E%27%2B%25"},
 		{name: "urlencode nothing", filter: Filter{Name: "urlencode"}, value: "", want: ""},
 		{name: "urlencode Latin-1", filter: Filter{Name: "urlencode"}, enc: encodingLatin1, value: "Filé €", want: "Fil%E9+%3F"},
+		{name: "base64decode", filter: Filter{Name: "base64decode"}, value: "bWFnbmV0Oj94dD11cm46YnRpaDo=", want: "magnet:?xt=urn:btih:"},
+		{name: "base64decode without padding", filter: Filter{Name: "base64decode"}, value: "bWFnbmV0Oj94dD11cm46YnRpaDo", want: "magnet:?xt=urn:btih:"},
+		{name: "base64decode with half the padding", filter: Filter{Name: "base64decode"}, value: "YQ=", want: "a"},
+		{name: "base64decode URL alphabet", filter: Filter{Name: "base64decode"}, value: "Pz8_", want: "???"},
+		{name: "base64decode standard alphabet", filter: Filter{Name: "base64decode"}, value: "Pz8/", want: "???"},
+		{name: "base64decode nothing", filter: Filter{Name: "base64decode"}, value: "", want: ""},
+		{name: "base64decode bad UTF-8", filter: Filter{Name: "base64decode"}, value: "/w", want: "\uFFFD"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -213,6 +220,7 @@ func TestTextFiltersReject(t *testing.T) {
 		{name: "urlencode with an argument", filter: Filter{Name: "urlencode", Args: Args{"a"}}, want: "urlencode: takes no arguments, got 1"},
 		{name: "urldecode on another encoding", filter: Filter{Name: "urldecode"}, enc: encodingOther, want: "urldecode: needs a UTF-8 or ISO-8859-1 site"},
 		{name: "urlencode on another encoding", filter: Filter{Name: "urlencode"}, enc: encodingOther, want: "urlencode: needs a UTF-8 or ISO-8859-1 site"},
+		{name: "base64decode with an argument", filter: Filter{Name: "base64decode", Args: Args{"a"}}, want: "base64decode: takes no arguments, got 1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -239,6 +247,9 @@ func TestTextFilterRunErrors(t *testing.T) {
 	}{
 		{name: "split past the end", filter: Filter{Name: "split", Args: Args{"|", "2"}}, value: "a|" + secret, want: "split: position 2 out of range for 2 parts"},
 		{name: "split before the start", filter: Filter{Name: "split", Args: Args{"|", "-3"}}, value: "a|" + secret, want: "split: position -3 out of range for 2 parts"},
+		{name: "base64decode one character over", filter: Filter{Name: "base64decode"}, value: secret + "a", want: "base64decode: not base64"},
+		{name: "base64decode bad character", filter: Filter{Name: "base64decode"}, value: secret + "*abc", want: "base64decode: not base64"},
+		{name: "base64decode padding inside", filter: Filter{Name: "base64decode"}, value: "YQ==" + secret, want: "base64decode: not base64"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
