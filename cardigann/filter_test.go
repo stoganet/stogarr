@@ -117,7 +117,7 @@ func TestCompileFilters(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			chain, err := compileFilters(testPath, tt.filters, testScope())
+			chain, err := compileFilters(testPath, tt.filters, testScope(), encodingUTF8)
 			if err != nil {
 				t.Fatalf("compileFilters() error = %v", err)
 			}
@@ -167,7 +167,7 @@ func TestCompileFiltersRejects(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := compileFilters(testPath, tt.filters, testScope())
+			_, err := compileFilters(testPath, tt.filters, testScope(), encodingUTF8)
 			if err == nil {
 				t.Fatal("compileFilters() error = nil")
 			}
@@ -195,7 +195,7 @@ func TestFilterErrorHidesValues(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			chain, err := compileFilters(testPath, []Filter{tt.filter}, testScope())
+			chain, err := compileFilters(testPath, []Filter{tt.filter}, testScope(), encodingUTF8)
 			if err != nil {
 				t.Fatalf("compileFilters() error = %v", err)
 			}
@@ -231,7 +231,7 @@ func TestFilterRunErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			chain, err := compileFilters(testPath, []Filter{tt.filter}, testScope())
+			chain, err := compileFilters(testPath, []Filter{tt.filter}, testScope(), encodingUTF8)
 			if err != nil {
 				t.Fatalf("compileFilters() error = %v", err)
 			}
@@ -264,7 +264,7 @@ func TestFilterSizeLimitNamesTheFilter(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			chain, err := compileFilters(testPath, []Filter{tt.filter}, testScope())
+			chain, err := compileFilters(testPath, []Filter{tt.filter}, testScope(), encodingUTF8)
 			if err != nil {
 				t.Fatalf("compileFilters() error = %v", err)
 			}
@@ -296,7 +296,7 @@ func TestFilterSizeLimit(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			step, err := compileFilter(tt.filter, testScope())
+			step, err := compileFilter(tt.filter, testScope(), encodingUTF8)
 			if err != nil {
 				t.Fatalf("compileFilter() error = %v", err)
 			}

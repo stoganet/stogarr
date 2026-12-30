@@ -11,12 +11,13 @@ import (
 // templateChecks collects the errors of every template in a definition, each named by its definition field.
 type templateChecks struct {
 	errs []error
+	enc  siteEncoding // the encoding the site's pages use, for filters that need it
 }
 
 // checkTemplates checks every definition field Jackett fills in as a template. Each template may
 // only use the values Jackett has at that point, for example no .Keywords at login.
 func (d *Definition) checkTemplates() error {
-	var c templateChecks
+	c := templateChecks{enc: parseEncoding(d.Encoding)}
 	base := scope{config: map[string]bool{"sitelink": false}}
 	for _, s := range d.Settings {
 		base.config[s.Name] = s.Type == "multi-select"
@@ -146,7 +147,7 @@ func (c *templateChecks) fieldSelector(path string, sel *FieldSelector, s scope)
 
 // filters checks a definition's filters, including the arguments Jackett fills in as templates.
 func (c *templateChecks) filters(path string, filters []Filter, s scope) {
-	if _, err := compileFilters(path, filters, s); err != nil {
+	if _, err := compileFilters(path, filters, s, c.enc); err != nil {
 		c.errs = append(c.errs, err)
 	}
 }

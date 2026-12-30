@@ -38,13 +38,14 @@ func (c filterChain) run(value string, v map[string]any, now time.Time) (string,
 	return value, nil
 }
 
-// compileFilters prepares the filter list at path in a definition, checked against scope s.
+// compileFilters prepares the filter list at path in a definition, checked against scope s,
+// for a site whose pages use encoding enc.
 // It reports every broken filter, each named by its path and place in the list.
-func compileFilters(path string, filters []Filter, s scope) (filterChain, error) {
+func compileFilters(path string, filters []Filter, s scope, enc siteEncoding) (filterChain, error) {
 	var chain filterChain
 	var errs []error
 	for i, f := range filters {
-		step, err := compileFilter(f, s)
+		step, err := compileFilter(f, s, enc)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s[%d] %s: %w", path, i, f.Name, err))
 			continue
@@ -68,7 +69,7 @@ func compileFilters(path string, filters []Filter, s scope) (filterChain, error)
 }
 
 // compileFilter checks f's arguments, prepares what it needs once, and returns its step.
-func compileFilter(f Filter, s scope) (filterStep, error) {
+func compileFilter(f Filter, s scope, enc siteEncoding) (filterStep, error) {
 	switch f.Name {
 	case "append", "prepend":
 		return appendFilter(f, s)
@@ -84,12 +85,35 @@ func compileFilter(f Filter, s scope) (filterStep, error) {
 		return querystringFilter(f)
 	case "dateparse", "timeparse":
 		return dateparseFilter(f)
+	case "split":
+		return splitFilter(f)
+	case "trim":
+		return trimFilter(f)
+	case "tolower":
+		return plainFilter(f, strings.ToLower)
+	case "toupper":
+		return plainFilter(f, strings.ToUpper)
+	case "validfilename":
+		return plainFilter(f, validFileName)
+	case "diacritics":
+		return diacriticsFilter(f)
+	case "urldecode":
+		return urldecodeFilter(f, enc)
+	case "urlencode":
+		return urlencodeFilter(f, enc)
+	case "base64decode":
+		return base64decodeFilter(f)
+	case "htmldecode":
+		return plainFilter(f, htmlDecode)
 	}
 	return nil, nil
 }
 
 func wantArgs(f Filter, n int) error {
 	if len(f.Args) != n {
+		if n == 0 {
+			return fmt.Errorf("takes no arguments, got %d", len(f.Args))
+		}
 		word := "arguments"
 		if n == 1 {
 			word = "argument"
