@@ -40,6 +40,18 @@ func plainFilter(f Filter, fn func(string) string) (filterStep, error) {
 	}, nil
 }
 
+// fileNameReplacer replaces the characters Jackett can't have in a file name on Linux, where most
+// installs run. Windows would also replace characters such as ':' and '?' that titles often have.
+var fileNameReplacer = strings.NewReplacer("/", "_", "\x00", "_")
+
+// validFileName makes s fit for a file name, as Jackett's validfilename filter does.
+func validFileName(s string) string {
+	if s == "" {
+		return "_"
+	}
+	return fileNameReplacer.Replace(s)
+}
+
 // splitFilter splits the value on one character and keeps the part at a position.
 // A negative position counts from the end.
 func splitFilter(f Filter) (filterStep, error) {

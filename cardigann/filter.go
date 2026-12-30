@@ -92,6 +92,8 @@ func compileFilter(f Filter, s scope) (filterStep, error) {
 		return plainFilter(f, strings.ToLower)
 	case "toupper":
 		return plainFilter(f, strings.ToUpper)
+	case "validfilename":
+		return plainFilter(f, validFileName)
 	}
 	return nil, nil
 }

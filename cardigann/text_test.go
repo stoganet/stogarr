@@ -32,6 +32,10 @@ func TestTextFilters(t *testing.T) {
 		{name: "tolower non-ASCII", filter: Filter{Name: "tolower"}, value: "ÄÖ ΣΑΣ Жук", want: "äö σασ жук"},
 		{name: "toupper", filter: Filter{Name: "toupper"}, value: "abcdef0123", want: "ABCDEF0123"},
 		{name: "toupper keeps sharp s", filter: Filter{Name: "toupper"}, value: "straße", want: "STRAßE"},
+		{name: "validfilename", filter: Filter{Name: "validfilename"}, value: "AC/DC\x00Live", want: "AC_DC_Live"},
+		{name: "validfilename keeps other characters", filter: Filter{Name: "validfilename"}, value: `Movie: "Part" 2? <x>|*\`, want: `Movie: "Part" 2? <x>|*\`},
+		{name: "validfilename of nothing", filter: Filter{Name: "validfilename"}, value: "", want: "_"},
+		{name: "validfilename keeps bad UTF-8", filter: Filter{Name: "validfilename"}, value: "a\xff/", want: "a\xff_"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -86,6 +90,7 @@ func TestTextFiltersReject(t *testing.T) {
 		{name: "trim two characters", filter: Filter{Name: "trim", Args: Args{"ab"}}, want: "trim: argument must be one character"},
 		{name: "tolower with an argument", filter: Filter{Name: "tolower", Args: Args{"a"}}, want: "tolower: takes no arguments, got 1"},
 		{name: "toupper with an argument", filter: Filter{Name: "toupper", Args: Args{"a"}}, want: "toupper: takes no arguments, got 1"},
+		{name: "validfilename with an argument", filter: Filter{Name: "validfilename", Args: Args{"_"}}, want: "validfilename: takes no arguments, got 1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
