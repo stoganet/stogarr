@@ -130,6 +130,7 @@ func parseDotnetLayout(layout string) (dateLayout, error) {
 	var want strings.Builder
 	example := time.Date(2009, 3, 7, 21, 4, 8, 0, time.FixedZone("", 5*3600+1800))
 	prev := "" // the token just read, or empty after literal text
+	hour12 := ""
 	seen := map[string]bool{}
 	for i := 0; i < len(layout); {
 		c := layout[i]
@@ -179,10 +180,17 @@ func parseDotnetLayout(layout string) (dateLayout, error) {
 		case "AM or PM":
 			l.hasAMPM = true
 		}
+		if c == 'h' {
+			hour12 = token
+		}
 		prev = token
 		b.WriteString(g)
 		want.WriteString(example.Format(g))
 		i += n
+	}
+	// .NET would read every time as AM, which is wrong half the day.
+	if hour12 != "" && !l.hasAMPM {
+		return dateLayout{}, fmt.Errorf(`%q needs "tt"`, hour12)
 	}
 	l.goLayout = b.String()
 	// Adjacent parts can merge into another Go token, such as "_" and "d" into "_2".

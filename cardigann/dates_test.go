@@ -66,6 +66,8 @@ func TestParseDotnetLayoutRejects(t *testing.T) {
 		{"one-digit month before the day", "yyyyMd", `"d" after "M" can't be read`},
 		{"one-digit month before a two-digit day", "yyyyMdd", `"dd" after "M" can't be read`},
 		{"one-digit minute before seconds", "H:mss", `"ss" after "m" can't be read`},
+		{"12-hour clock without AM or PM", "yyyy-MM-dd hh:mm", `"hh" needs "tt"`},
+		{"one-digit 12-hour clock without AM or PM", "h:mm", `"h" needs "tt"`},
 		{"hour twice", "H h", `"h" repeats the hour`},
 		{"day twice", "d dd", `"dd" repeats the day`},
 		{"month twice", "MM MMM", `"MMM" repeats the month`},
